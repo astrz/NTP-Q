@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPhone 网页拍照命名 v1.8.0</title>
+  <title>iPhone 网页批量拍照命名 v1.9.0</title>
   <style>
     * { box-sizing: border-box; }
     body { 
@@ -55,7 +55,7 @@
     }
     .wide-textarea {
       width: 100%;
-      min-height: 84px;
+      min-height: 76px;
       border: 1px solid #d1d1d6;
       border-radius: 10px;
       padding: 12px;
@@ -100,6 +100,13 @@
     .btn:active { transform: scale(0.98); }
     .btn-camera { background: #007AFF; }
     .btn-save { background: #34C759; display: none; }
+    .btn-clear { 
+      background: #ff3b30; 
+      font-size: 15px; 
+      padding: 12px; 
+      margin-top: 8px;
+      display: none; 
+    }
 
     .save-tip {
       width: 100%;
@@ -116,14 +123,66 @@
       display: none;
     }
 
-    img { 
-      max-width: 100%; 
-      max-height: 55vh;
-      border-radius: 12px; 
-      margin-top: 12px; 
-      box-shadow: 0 4px 16px rgba(0,0,0,0.15); 
-      display: none;
+    /* 待保存照片队列样式 */
+    .photo-list {
+      width: 100%;
+      max-width: 480px;
+      margin: 16px auto 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
+    .photo-item {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+      text-align: left;
+    }
+    .photo-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .photo-item-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #007AFF;
+      word-break: break-all;
+      flex: 1;
+    }
+    .btn-remove {
+      background: #f2f2f7;
+      color: #ff3b30;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .item-note-input {
+      width: 100%;
+      border: 1px solid #e5e5ea;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 14px;
+      margin-bottom: 10px;
+      background: #fafafa;
+      color: #1c1c1e;
+    }
+    .photo-item img {
+      width: 100%;
+      max-height: 45vh;
+      object-fit: contain;
+      border-radius: 10px;
+      background: #f2f2f7;
+      display: block;
+    }
+
     .footer {
       margin-top: 36px;
       font-size: 12px;
@@ -134,40 +193,42 @@
 <body>
 
   <div class="header">
-    <span class="version-badge">当前版本：v1.8.0（本地持久化序号 1000+ 版）</span>
+    <span class="version-badge">当前版本：v1.9.0（_序号前缀 + 批量多图保存版）</span>
   </div>
 
   <!-- 1. 页面顶部文本宽框 -->
   <div class="input-card">
     <div class="input-header">
-      <label class="input-label" for="noteInput">📝 输入附加文字：</label>
-      <span class="seq-badge" id="seqBadge" onclick="editSequence()" title="点击修改当前序号">当前序号: 1000 ✎</span>
+      <label class="input-label" for="noteInput">📝 输入下一张照片的文字：</label>
+      <span class="seq-badge" id="seqBadge" onclick="editSequence()" title="点击修改下一张序号">下一张序号: _1000 ✎</span>
     </div>
-    <textarea id="noteInput" class="wide-textarea" placeholder="在此输入文字（也可拍完照后长按图片拷贝文字粘贴到这里）..."></textarea>
+    <textarea id="noteInput" class="wide-textarea" placeholder="在此输入文字（拍完后也可在下方每张图片顶部单独修改）..."></textarea>
     <div class="filename-preview">
-      预计保存文件名：<span id="previewNameText">1000.jpg</span>
+      下一张预计文件名：<span id="previewNameText">_1000.jpg</span>
     </div>
   </div>
 
-  <!-- 2. 下方拍照按钮 -->
-  <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
-  <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 点击拍照</button>
+  <!-- 2. 拍照按钮（支持连续拍摄加入列表，或相册多选） -->
+  <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple style="display:none;">
+  <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 拍照并加入列表</button>
 
-  <!-- 3. 保存按钮与提示 -->
-  <button id="shareBtn" class="btn btn-save">💾 保存照片（保留自定义文件名）</button>
+  <!-- 3. 批量保存按钮与清空按钮 -->
+  <button id="shareBtn" class="btn btn-save">💾 一键批量保存全部 (0 张)</button>
+  <button id="clearBtn" class="btn btn-clear" onclick="clearAllPhotos()">🗑️ 清空当前已拍列表</button>
+
   <div class="save-tip" id="saveTip">
-    📌 <b>提示：</b>点击绿色按钮后请选择 <b>“存储到‘文件’”</b> 以完整保留 <b>“序号 备注.jpg”</b> 文件名。
+    📌 <b>批量保留文件名：</b>连续拍完多张后，点上方绿色按钮并选 <b>“存储到‘文件’”</b>，即可一次性保存全部照片并保留各自的文件名。
   </div>
 
-  <!-- 照片预览 -->
-  <img id="preview" alt="拍摄预览" />
+  <!-- 待保存照片列表 -->
+  <div class="photo-list" id="photoList"></div>
 
   <div class="footer">
-    Build Version: v1.8.0 | 命名规则：序号 + 空格 + 输入文字
+    Build Version: v1.9.0 | 命名规则：_序号 + 空格 + 输入文字
   </div>
 
   <script>
-    const APP_VERSION = "v1.8.0";
+    const APP_VERSION = "v1.9.0";
     const STORAGE_KEY = "iphone_photo_persistent_seq";
     const DEFAULT_START_SEQ = 1000;
 
@@ -175,103 +236,126 @@
     const seqBadge = document.getElementById('seqBadge');
     const previewNameText = document.getElementById('previewNameText');
     const cameraInput = document.getElementById('cameraInput');
-    const preview = document.getElementById('preview');
     const shareBtn = document.getElementById('shareBtn');
+    const clearBtn = document.getElementById('clearBtn');
     const saveTip = document.getElementById('saveTip');
+    const photoList = document.getElementById('photoList');
 
-    let currentFile = null;
-    let defaultExt = '.jpg';
-    let hasTakenPhoto = false;
+    // 存储队列：每一项包含 { id, file, seq, note, ext, dataUrl }
+    let photoQueue = [];
 
-    // 读取本地存储中的下一个可用序号（默认 1000）
     function getStoredSeq() {
       const saved = localStorage.getItem(STORAGE_KEY);
       const parsed = parseInt(saved, 10);
       return (!isNaN(parsed) && parsed >= 0) ? parsed : DEFAULT_START_SEQ;
     }
 
-    // 当前照片正在使用的序号
-    let activeSeq = getStoredSeq();
+    function cleanText(text) {
+      return (text || '').trim().replace(/[\r\n]+/g, ' ').replace(/[\/\\:*?"<>|]/g, '_');
+    }
 
-    // 构建最终文件名：序号 + 空格 + 文本框文字
-    function buildFinalFileName() {
-      const rawText = noteInput.value.trim().replace(/[\r\n]+/g, ' ').replace(/[\/\\:*?"<>|]/g, '_');
-      if (rawText) {
-        return `${activeSeq} ${rawText}${defaultExt}`;
+    // 生成文件名：_序号 + 空格 + 文字 + 扩展名
+    function formatFileName(seq, note, ext) {
+      const cleaned = cleanText(note);
+      if (cleaned) {
+        return `_${seq} ${cleaned}${ext}`;
       }
-      return `${activeSeq}${defaultExt}`;
+      return `_${seq}${ext}`;
     }
 
-    // 刷新页面上的序号徽章与文件名预览
-    function updateUI() {
-      seqBadge.textContent = `当前序号: ${activeSeq} ✎`;
-      previewNameText.textContent = buildFinalFileName();
+    function updateTopUI() {
+      const nextSeq = getStoredSeq();
+      seqBadge.textContent = `下一张序号: _${nextSeq} ✎`;
+      previewNameText.textContent = formatFileName(nextSeq, noteInput.value, '.jpg');
+
+      if (photoQueue.length > 0) {
+        shareBtn.style.display = 'block';
+        shareBtn.textContent = `💾 一键批量保存全部 (${photoQueue.length} 张)`;
+        clearBtn.style.display = 'block';
+        saveTip.style.display = 'block';
+      } else {
+        shareBtn.style.display = 'none';
+        clearBtn.style.display = 'none';
+        saveTip.style.display = 'none';
+      }
     }
 
-    // 允许用户点击右上角序号徽章手动校准或重置序号
     function editSequence() {
-      const input = prompt("请输入要设置的当前序号（如 1000）：", activeSeq);
+      const currentNext = getStoredSeq();
+      const input = prompt("请输入下一张照片的起始序号（如 1000）：", currentNext);
       if (input === null) return;
       const num = parseInt(input.trim(), 10);
       if (!isNaN(num) && num >= 0) {
-        activeSeq = num;
-        // 同步更新本地存储（如果已经拍了当前张，下一张就是 num + 1；如果还没拍，下一张就是 num）
-        localStorage.setItem(STORAGE_KEY, String(hasTakenPhoto ? num + 1 : num));
-        updateUI();
+        localStorage.setItem(STORAGE_KEY, String(num));
+        updateTopUI();
       } else {
         alert("请输入有效的非负整数！");
       }
     }
 
-    updateUI();
-    noteInput.addEventListener('input', updateUI);
+    // 渲染队列中的每张照片卡片
+    function renderPhotoList() {
+      photoList.innerHTML = '';
+      // 最新拍的显示在最上面，方便核对和长按取字
+      const reversedQueue = [...photoQueue].reverse();
 
-    cameraInput.addEventListener('change', function(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      currentFile = file;
+      reversedQueue.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'photo-item';
 
-      const dotIndex = file.name.lastIndexOf('.');
-      defaultExt = dotIndex !== -1 ? file.name.substring(dotIndex).toLowerCase() : '.jpg';
+        const fullName = formatFileName(item.seq, item.note, item.ext);
 
-      // 获取当前应该分配的序号，并立刻把“下一张序号 (+1)”持久化写入 localStorage
-      activeSeq = getStoredSeq();
-      localStorage.setItem(STORAGE_KEY, String(activeSeq + 1));
-      hasTakenPhoto = true;
-
-      updateUI();
-
-      const reader = new FileReader();
-      reader.onload = function(event) {
-        preview.src = event.target.result;
-        preview.style.display = 'inline-block';
-        saveTip.style.display = 'block';
-        
-        if (navigator.canShare && navigator.canShare({ files: [currentFile] })) {
-          shareBtn.style.display = 'block';
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-
-    shareBtn.addEventListener('click', async function() {
-      if (!currentFile) return;
-
-      const finalFileName = buildFinalFileName();
-      const renamedFile = new File([currentFile], finalFileName, {
-        type: currentFile.type,
-        lastModified: Date.now()
+        card.innerHTML = `
+          <div class="photo-item-top">
+            <div class="photo-item-name" id="name_${item.id}">${fullName}</div>
+            <button class="btn-remove" onclick="removePhoto('${item.id}')">删除</button>
+          </div>
+          <input type="text" class="item-note-input" value="${item.note.replace(/"/g, '&quot;')}" 
+            placeholder="在此修改该照片的备注文字（支持粘贴长按图片提取的文字）..."
+            oninput="updateItemNote('${item.id}', this.value)">
+          <img src="${item.dataUrl}" alt="${fullName}">
+        `;
+        photoList.appendChild(card);
       });
 
-      try {
-        await navigator.share({
-          files: [renamedFile],
-          title: finalFileName
-        });
-      } catch (err) {
-        console.log('取消分享或出错:', err);
+      updateTopUI();
+    }
+
+    // 单独修改列表中某张照片的文字备注
+    window.updateItemNote = function(id, newNote) {
+      const target = photoQueue.find(p => p.id === id);
+      if (!target) return;
+      target.note = newNote;
+      const nameEl = document.getElementById(`name_${id}`);
+      if (nameEl) {
+        nameEl.textContent = formatFileName(target.seq, target.note, target.ext);
       }
-    });
-  </script>
-</body>
-</html>
+    };
+
+    // 删除单张照片
+    window.removePhoto = function(id) {
+      photoQueue = photoQueue.filter(p => p.id !== id);
+      renderPhotoList();
+    };
+
+    // 清空整个队列
+    window.clearAllPhotos = function() {
+      if (confirm("确定要清空当前已拍的照片列表吗？（序号不会回退）")) {
+        photoQueue = [];
+        renderPhotoList();
+      }
+    };
+
+    updateTopUI();
+    noteInput.addEventListener('input', updateTopUI);
+
+    cameraInput.addEventListener('change', function(e) {
+      const files = Array.from(e.target.files);
+      if (files.length === 0) return;
+
+      const currentNote = noteInput.value;
+
+      files.forEach(file => {
+        const seq = getStoredSeq();
+        localStorage.setItem(STORAGE_KEY, String(seq + 1));
+
