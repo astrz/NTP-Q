@@ -1,9 +1,7 @@
 const STORAGE_KEY = "iphone_photo_persistent_seq";
 const DEFAULT_START_SEQ = 1000;
 
-const noteInput = document.getElementById('noteInput');
 const seqBadge = document.getElementById('seqBadge');
-const previewNameText = document.getElementById('previewNameText');
 const cameraInput = document.getElementById('cameraInput');
 const takePhotoBtn = document.getElementById('takePhotoBtn');
 const shareBtn = document.getElementById('shareBtn');
@@ -32,16 +30,15 @@ function formatFileName(seq, note, ext) {
   return cleaned ? `_${seq} ${cleaned}${ext}` : `_${seq}${ext}`;
 }
 
-// 刷新顶部序号与按钮状态
-function updateTopUI() {
+// 刷新顶部序号与底部悬浮按钮状态
+function updateUI() {
   const nextSeq = getStoredSeq();
   seqBadge.textContent = `下一张序号: _${nextSeq} ✎`;
-  previewNameText.textContent = formatFileName(nextSeq, noteInput.value, '.jpg');
 
   if (photoQueue.length > 0) {
     shareBtn.style.display = 'block';
-    shareBtn.textContent = `💾 一键批量保存全部 (${photoQueue.length} 张)`;
-    clearBtn.style.display = 'block';
+    shareBtn.textContent = `💾 保存全部 (${photoQueue.length})`;
+    clearBtn.style.display = 'inline-block';
     saveTip.style.display = 'block';
   } else {
     shareBtn.style.display = 'none';
@@ -80,12 +77,12 @@ function renderPhotoList() {
     topBar.appendChild(nameDiv);
     topBar.appendChild(delBtn);
 
-    // 单张备注微调输入框
+    // 单张备注输入框
     const itemInput = document.createElement('input');
     itemInput.type = 'text';
     itemInput.className = 'item-note-input';
     itemInput.value = item.note;
-    itemInput.placeholder = '在此修改该照片的备注文字（支持粘贴长按图片提取的文字）...';
+    itemInput.placeholder = '输入备注文字（或长按下方照片取字粘贴到这里）...';
     itemInput.oninput = (e) => {
       item.note = e.target.value;
       nameDiv.textContent = formatFileName(item.seq, item.note, item.ext);
@@ -102,7 +99,7 @@ function renderPhotoList() {
     photoList.appendChild(card);
   });
 
-  updateTopUI();
+  updateUI();
 }
 
 // 手动修改下一张序号
@@ -113,7 +110,7 @@ seqBadge.addEventListener('click', () => {
   const num = parseInt(input.trim(), 10);
   if (!isNaN(num) && num >= 0) {
     localStorage.setItem(STORAGE_KEY, String(num));
-    updateTopUI();
+    updateUI();
   } else {
     alert("请输入有效的非负整数！");
   }
@@ -121,7 +118,7 @@ seqBadge.addEventListener('click', () => {
 
 // 触发相机拍照
 takePhotoBtn.addEventListener('click', () => {
-  cameraInput.value = ''; // 在每次重新点击拍照前清空，避免阻塞上一次文件读取
+  cameraInput.value = '';
   cameraInput.click();
 });
 
@@ -130,7 +127,6 @@ cameraInput.addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
 
-  const currentNote = noteInput.value;
   const seq = getStoredSeq();
   localStorage.setItem(STORAGE_KEY, String(seq + 1));
 
@@ -144,7 +140,7 @@ cameraInput.addEventListener('change', (e) => {
       id,
       file,
       seq,
-      note: currentNote,
+      note: '',
       ext,
       dataUrl: event.target.result
     });
@@ -188,5 +184,4 @@ shareBtn.addEventListener('click', async () => {
 });
 
 // 初始化
-updateTopUI();
-noteInput.addEventListener('input', updateTopUI);
+updateUI();
