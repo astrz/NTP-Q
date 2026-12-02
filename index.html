@@ -1,31 +1,67 @@
-<!-- 调用相机拍照 -->
-<input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
-<button onclick="document.getElementById('cameraInput').click()">打开相机拍照</button>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>iPhone 网页拍照</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; text-align: center; padding: 20px; }
+    button { padding: 12px 24px; font-size: 16px; background: #007AFF; color: white; border: none; border-radius: 8px; margin: 10px; }
+    img { max-width: 100%; border-radius: 8px; margin-top: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    .tip { color: #666; font-size: 14px; margin-top: 10px; }
+  </style>
+</head>
+<body>
 
-<!-- 用于预览和触发下载 -->
-<img id="preview" style="max-width: 100%; display: none;" />
-<a id="downloadLink" style="display: none;">保存照片到手机</a>
+  <!-- 调用后置相机 -->
+  <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
+  <button onclick="document.getElementById('cameraInput').click()">📷 拍照</button>
+  
+  <!-- 一键唤起系统分享保存按钮 -->
+  <button id="shareBtn" style="display:none; background: #34C759;">💾 保存到相册</button>
 
-<script>
-  const cameraInput = document.getElementById('cameraInput');
-  const preview = document.getElementById('preview');
-  const downloadLink = document.getElementById('downloadLink');
+  <div class="tip" id="tipText" style="display:none;">点击上方绿色按钮，或直接长按下方照片存储</div>
+  <img id="preview" style="display:none;" />
 
-  cameraInput.addEventListener('change', function(e) {
-    const file = e.target.files[0];
-    if (!file) return;
+  <script>
+    const cameraInput = document.getElementById('cameraInput');
+    const preview = document.getElementById('preview');
+    const shareBtn = document.getElementById('shareBtn');
+    const tipText = document.getElementById('tipText');
+    let currentFile = null;
 
-    // 1. 生成本地图片链接
-    const imageUrl = URL.createObjectURL(file);
-    
-    // 2. 显示预览
-    preview.src = imageUrl;
-    preview.style.display = 'block';
+    cameraInput.addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      currentFile = file;
 
-    // 3. 设置下载链接（点击后可存入“文件”，长按图片可存入“照片”）
-    downloadLink.href = imageUrl;
-    downloadLink.download = `photo_${Date.now()}.jpg`;
-    downloadLink.style.display = 'inline-block';
-    downloadLink.textContent = '点击下载 / 长按上方图片保存到相册';
-  });
-</script>
+      // 关键修复：使用 FileReader 转为 Base64，解决长按提示“无网络连接”的问题
+      const reader = new FileReader();
+      reader.onload = function(event) {
+        preview.src = event.target.result;
+        preview.style.display = 'block';
+        tipText.style.display = 'block';
+        
+        // 如果支持原生分享，显示一键保存按钮
+        if (navigator.canShare && navigator.canShare({ files: [currentFile] })) {
+          shareBtn.style.display = 'inline-block';
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // 点击绿色按钮直接调起 iOS 底部菜单，点“存储图像”即可存入相册
+    shareBtn.addEventListener('click', async function() {
+      if (!currentFile) return;
+      try {
+        await navigator.share({
+          files: [currentFile],
+          title: '拍摄的照片'
+        });
+      } catch (err) {
+        console.log('取消分享或出错:', err);
+      }
+    });
+  </script>
+</body>
+</html>
