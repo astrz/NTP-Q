@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPhone 网页拍照命名 v1.6.0</title>
+  <title>iPhone 网页拍照命名 v1.8.0</title>
   <style>
     * { box-sizing: border-box; }
     body { 
@@ -23,7 +23,6 @@
       padding: 4px 12px;
       border-radius: 20px;
     }
-    /* 顶部常驻宽文本框 */
     .input-card {
       width: 100%;
       max-width: 480px;
@@ -34,12 +33,25 @@
       box-shadow: 0 2px 10px rgba(0,0,0,0.08);
       text-align: left;
     }
+    .input-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
     .input-label {
-      display: block;
       font-size: 14px;
       font-weight: 600;
       color: #1c1c1e;
-      margin-bottom: 8px;
+    }
+    .seq-badge {
+      font-size: 13px;
+      color: #007AFF;
+      background: #eef6ff;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
     }
     .wide-textarea {
       width: 100%;
@@ -70,7 +82,6 @@
       font-weight: 600;
     }
 
-    /* 大按钮 */
     .btn { 
       display: block;
       width: 100%; 
@@ -90,6 +101,21 @@
     .btn-camera { background: #007AFF; }
     .btn-save { background: #34C759; display: none; }
 
+    .save-tip {
+      width: 100%;
+      max-width: 480px;
+      margin: 8px auto;
+      background: #e8f4fd;
+      border: 1px solid #b6dfff;
+      color: #005599;
+      font-size: 13px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      text-align: left;
+      line-height: 1.5;
+      display: none;
+    }
+
     img { 
       max-width: 100%; 
       max-height: 55vh;
@@ -108,15 +134,18 @@
 <body>
 
   <div class="header">
-    <span class="version-badge">当前版本：v1.6.0（系统序号 + 自定义后缀版）</span>
+    <span class="version-badge">当前版本：v1.8.0（本地持久化序号 1000+ 版）</span>
   </div>
 
   <!-- 1. 页面顶部文本宽框 -->
   <div class="input-card">
-    <label class="input-label" for="noteInput">📝 输入附加文字（将自动拼接到系统文件名后）：</label>
+    <div class="input-header">
+      <label class="input-label" for="noteInput">📝 输入附加文字：</label>
+      <span class="seq-badge" id="seqBadge" onclick="editSequence()" title="点击修改当前序号">当前序号: 1000 ✎</span>
+    </div>
     <textarea id="noteInput" class="wide-textarea" placeholder="在此输入文字（也可拍完照后长按图片拷贝文字粘贴到这里）..."></textarea>
     <div class="filename-preview">
-      预计保存文件名：<span id="previewNameText">系统默认序号.jpg</span>
+      预计保存文件名：<span id="previewNameText">1000.jpg</span>
     </div>
   </div>
 
@@ -124,66 +153,99 @@
   <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
   <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 点击拍照</button>
 
-  <!-- 3. 保存按钮 -->
-  <button id="shareBtn" class="btn btn-save">💾 保存到手机相册 / 文件</button>
+  <!-- 3. 保存按钮与提示 -->
+  <button id="shareBtn" class="btn btn-save">💾 保存照片（保留自定义文件名）</button>
+  <div class="save-tip" id="saveTip">
+    📌 <b>提示：</b>点击绿色按钮后请选择 <b>“存储到‘文件’”</b> 以完整保留 <b>“序号 备注.jpg”</b> 文件名。
+  </div>
 
-  <!-- 照片预览（支持 iOS 原生实况文本长按取字） -->
+  <!-- 照片预览 -->
   <img id="preview" alt="拍摄预览" />
 
   <div class="footer">
-    Build Version: v1.6.0 | 命名规则：系统序号_输入文字
+    Build Version: v1.8.0 | 命名规则：序号 + 空格 + 输入文字
   </div>
 
   <script>
-    const APP_VERSION = "v1.6.0";
+    const APP_VERSION = "v1.8.0";
+    const STORAGE_KEY = "iphone_photo_persistent_seq";
+    const DEFAULT_START_SEQ = 1000;
+
     const noteInput = document.getElementById('noteInput');
+    const seqBadge = document.getElementById('seqBadge');
     const previewNameText = document.getElementById('previewNameText');
     const cameraInput = document.getElementById('cameraInput');
     const preview = document.getElementById('preview');
     const shareBtn = document.getElementById('shareBtn');
+    const saveTip = document.getElementById('saveTip');
 
     let currentFile = null;
-    let defaultBaseName = 'IMG_0001'; // 拍照前占位，拍照后自动替换为系统真实序号
     let defaultExt = '.jpg';
+    let hasTakenPhoto = false;
 
-    // 实时计算拼接后的文件名
-    function buildFinalFileName() {
-      // 清理换行符与文件系统非法字符，避免保存失败
-      const rawText = noteInput.value.trim().replace(/[\r\n]+/g, ' ').replace(/[\/\\:*?"<>|]/g, '_');
-      if (rawText) {
-        return `${defaultBaseName}_${rawText}${defaultExt}`;
-      }
-      return `${defaultBaseName}${defaultExt}`;
+    // 读取本地存储中的下一个可用序号（默认 1000）
+    function getStoredSeq() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      const parsed = parseInt(saved, 10);
+      return (!isNaN(parsed) && parsed >= 0) ? parsed : DEFAULT_START_SEQ;
     }
 
-    // 实时更新页面上的文件名预览
-    function updatePreviewLabel() {
+    // 当前照片正在使用的序号
+    let activeSeq = getStoredSeq();
+
+    // 构建最终文件名：序号 + 空格 + 文本框文字
+    function buildFinalFileName() {
+      const rawText = noteInput.value.trim().replace(/[\r\n]+/g, ' ').replace(/[\/\\:*?"<>|]/g, '_');
+      if (rawText) {
+        return `${activeSeq} ${rawText}${defaultExt}`;
+      }
+      return `${activeSeq}${defaultExt}`;
+    }
+
+    // 刷新页面上的序号徽章与文件名预览
+    function updateUI() {
+      seqBadge.textContent = `当前序号: ${activeSeq} ✎`;
       previewNameText.textContent = buildFinalFileName();
     }
 
-    noteInput.addEventListener('input', updatePreviewLabel);
+    // 允许用户点击右上角序号徽章手动校准或重置序号
+    function editSequence() {
+      const input = prompt("请输入要设置的当前序号（如 1000）：", activeSeq);
+      if (input === null) return;
+      const num = parseInt(input.trim(), 10);
+      if (!isNaN(num) && num >= 0) {
+        activeSeq = num;
+        // 同步更新本地存储（如果已经拍了当前张，下一张就是 num + 1；如果还没拍，下一张就是 num）
+        localStorage.setItem(STORAGE_KEY, String(hasTakenPhoto ? num + 1 : num));
+        updateUI();
+      } else {
+        alert("请输入有效的非负整数！");
+      }
+    }
+
+    updateUI();
+    noteInput.addEventListener('input', updateUI);
 
     cameraInput.addEventListener('change', function(e) {
       const file = e.target.files[0];
       if (!file) return;
       currentFile = file;
 
-      // 提取 iPhone 系统默认生成的文件名（如 IMG_1234）和扩展名（如 .jpg）
       const dotIndex = file.name.lastIndexOf('.');
-      if (dotIndex !== -1) {
-        defaultBaseName = file.name.substring(0, dotIndex);
-        defaultExt = file.name.substring(dotIndex).toLowerCase();
-      } else {
-        defaultBaseName = file.name;
-        defaultExt = '.jpg';
-      }
+      defaultExt = dotIndex !== -1 ? file.name.substring(dotIndex).toLowerCase() : '.jpg';
 
-      updatePreviewLabel();
+      // 获取当前应该分配的序号，并立刻把“下一张序号 (+1)”持久化写入 localStorage
+      activeSeq = getStoredSeq();
+      localStorage.setItem(STORAGE_KEY, String(activeSeq + 1));
+      hasTakenPhoto = true;
+
+      updateUI();
 
       const reader = new FileReader();
       reader.onload = function(event) {
         preview.src = event.target.result;
         preview.style.display = 'inline-block';
+        saveTip.style.display = 'block';
         
         if (navigator.canShare && navigator.canShare({ files: [currentFile] })) {
           shareBtn.style.display = 'block';
@@ -196,8 +258,6 @@
       if (!currentFile) return;
 
       const finalFileName = buildFinalFileName();
-
-      // 封装带有新文件名的 File 对象
       const renamedFile = new File([currentFile], finalFileName, {
         type: currentFile.type,
         lastModified: Date.now()
