@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPhone 网页拍照 v1.1.0</title>
+  <title>iPhone 网页拍照与识字 v1.2.0</title>
+  <!-- 引入纯前端 OCR 识别库 Tesseract.js -->
+  <script src="https://jsdelivr.net"></script>
   <style>
     * { box-sizing: border-box; }
     body { 
@@ -14,7 +16,7 @@
       background-color: #f5f5f7;
     }
     .header {
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
     .version-badge {
       display: inline-block;
@@ -29,8 +31,8 @@
       display: block;
       width: 100%; 
       max-width: 420px;
-      margin: 16px auto;
-      padding: 20px 24px; 
+      margin: 12px auto;
+      padding: 18px 24px; 
       font-size: 20px; 
       font-weight: bold;
       color: white; 
@@ -40,28 +42,71 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.12);
       transition: transform 0.1s;
     }
-    .btn:active {
-      transform: scale(0.98);
-    }
+    .btn:active { transform: scale(0.98); }
     .btn-camera { background: #007AFF; }
     .btn-save { background: #34C759; display: none; }
     
+    /* 文字提取结果展示框（位于图片前一行） */
+    .ocr-container {
+      width: 100%;
+      max-width: 420px;
+      margin: 16px auto 8px auto;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+      text-align: left;
+      display: none;
+    }
+    .ocr-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #1c1c1e;
+    }
+    .btn-copy {
+      background: #f2f2f7;
+      color: #007AFF;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-copy:active { background: #e5e5ea; }
+    .ocr-text {
+      width: 100%;
+      min-height: 80px;
+      border: 1px solid #e5e5ea;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 15px;
+      line-height: 1.5;
+      color: #1c1c1e;
+      background: #fafafa;
+      resize: vertical;
+      font-family: inherit;
+    }
     .tip { 
       color: #666; 
       font-size: 14px; 
-      margin: 12px 0; 
+      margin: 12px 0 8px 0; 
       display: none;
     }
     img { 
       max-width: 100%; 
-      max-height: 60vh;
+      max-height: 55vh;
       border-radius: 12px; 
-      margin-top: 10px; 
+      margin-top: 6px; 
       box-shadow: 0 4px 16px rgba(0,0,0,0.15); 
       display: none;
     }
     .footer {
-      margin-top: 40px;
+      margin-top: 36px;
       font-size: 12px;
       color: #8e8e93;
     }
@@ -70,32 +115,42 @@
 <body>
 
   <div class="header">
-    <!-- 版本信息标签 -->
-    <span class="version-badge">当前版本：v1.1.0（大按钮 + 离线保存版）</span>
+    <span class="version-badge">当前版本：v1.2.0（拍照 + 文字提取版）</span>
   </div>
 
   <!-- 调用后置相机 -->
   <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
-  <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 点击拍照</button>
+  <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 点击拍照并识字</button>
   
   <!-- 一键唤起系统分享保存按钮 -->
   <button id="shareBtn" class="btn btn-save">💾 保存到手机相册</button>
+
+  <!-- 提取的文字区域（严格显示在图片前一行） -->
+  <div class="ocr-container" id="ocrContainer">
+    <div class="ocr-header">
+      <span id="ocrStatus">⏳ 正在识别照片中的文字...</span>
+      <button class="btn-copy" id="copyBtn" onclick="copyText()" style="display:none;">📋 复制文字</button>
+    </div>
+    <textarea id="ocrResult" class="ocr-text" placeholder="识别出的文字将显示在这里，支持手动编辑..."></textarea>
+  </div>
 
   <div class="tip" id="tipText">点击上方绿色大按钮，或直接长按下方照片存储</div>
   <img id="preview" alt="拍摄预览" />
 
   <div class="footer">
-    Build Version: v1.1.0 | 每次修改代码后请核对此版本号确认缓存已更新
+    Build Version: v1.2.0 | 本地浏览器 OCR 引擎（支持中英文）
   </div>
 
   <script>
-    const APP_VERSION = "v1.1.0";
-    console.log("当前加载网页版本:", APP_VERSION);
-
+    const APP_VERSION = "v1.2.0";
     const cameraInput = document.getElementById('cameraInput');
     const preview = document.getElementById('preview');
     const shareBtn = document.getElementById('shareBtn');
     const tipText = document.getElementById('tipText');
+    const ocrContainer = document.getElementById('ocrContainer');
+    const ocrStatus = document.getElementById('ocrStatus');
+    const ocrResult = document.getElementById('ocrResult');
+    const copyBtn = document.getElementById('copyBtn');
     let currentFile = null;
 
     cameraInput.addEventListener('change', function(e) {
@@ -105,16 +160,64 @@
 
       const reader = new FileReader();
       reader.onload = function(event) {
-        preview.src = event.target.result;
+        const imageDataUrl = event.target.result;
+        preview.src = imageDataUrl;
         preview.style.display = 'inline-block';
         tipText.style.display = 'block';
         
         if (navigator.canShare && navigator.canShare({ files: [currentFile] })) {
           shareBtn.style.display = 'block';
         }
+
+        // 启动文字识别
+        recognizeText(imageDataUrl);
       };
       reader.readAsDataURL(file);
     });
+
+    async function recognizeText(imageSrc) {
+      ocrContainer.style.display = 'block';
+      ocrStatus.textContent = '⏳ 正在识别文字（首次需下载中文语言包，请稍候）...';
+      ocrResult.value = '';
+      copyBtn.style.display = 'none';
+
+      try {
+        // 加载简体中文(chi_sim)和英文(eng)模型
+        const worker = await Tesseract.createWorker(['chi_sim', 'eng'], 1, {
+          logger: m => {
+            if (m.status === 'recognizing text') {
+              const pct = Math.round(m.progress * 100);
+              ocrStatus.textContent = `🔍 正在识别文字：${pct}%`;
+            }
+          }
+        });
+
+        const { data: { text } } = await worker.recognize(imageSrc);
+        await worker.terminate();
+
+        const cleanedText = text.trim();
+        if (cleanedText) {
+          ocrStatus.textContent = '✅ 文字提取完成：';
+          ocrResult.value = cleanedText;
+          copyBtn.style.display = 'inline-block';
+        } else {
+          ocrStatus.textContent = '⚠️ 未在照片中检测到清晰文字';
+        }
+      } catch (err) {
+        console.error(err);
+        ocrStatus.textContent = '❌ 识别失败，请检查网络（需加载语言包）后重试';
+      }
+    }
+
+    function copyText() {
+      const text = ocrResult.value;
+      if (!text) return;
+      navigator.clipboard.writeText(text).then(() => {
+        const originalText = copyBtn.textContent;
+        copyBtn.textContent = '✔️ 已复制';
+        setTimeout(() => { copyBtn.textContent = originalText; }, 1500);
+      });
+    }
 
     shareBtn.addEventListener('click', async function() {
       if (!currentFile) return;
