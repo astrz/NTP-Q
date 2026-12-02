@@ -2,28 +2,96 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>iPhone 网页拍照</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>iPhone 网页拍照 v1.1.0</title>
   <style>
-    body { font-family: -apple-system, sans-serif; text-align: center; padding: 20px; }
-    button { padding: 12px 24px; font-size: 16px; background: #007AFF; color: white; border: none; border-radius: 8px; margin: 10px; }
-    img { max-width: 100%; border-radius: 8px; margin-top: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-    .tip { color: #666; font-size: 14px; margin-top: 10px; }
+    * { box-sizing: border-box; }
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif; 
+      text-align: center; 
+      padding: 20px; 
+      margin: 0;
+      background-color: #f5f5f7;
+    }
+    .header {
+      margin-bottom: 20px;
+    }
+    .version-badge {
+      display: inline-block;
+      background: #e5e5ea;
+      color: #3a3a3c;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 20px;
+    }
+    .btn { 
+      display: block;
+      width: 100%; 
+      max-width: 420px;
+      margin: 16px auto;
+      padding: 20px 24px; 
+      font-size: 20px; 
+      font-weight: bold;
+      color: white; 
+      border: none; 
+      border-radius: 14px; 
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+      transition: transform 0.1s;
+    }
+    .btn:active {
+      transform: scale(0.98);
+    }
+    .btn-camera { background: #007AFF; }
+    .btn-save { background: #34C759; display: none; }
+    
+    .tip { 
+      color: #666; 
+      font-size: 14px; 
+      margin: 12px 0; 
+      display: none;
+    }
+    img { 
+      max-width: 100%; 
+      max-height: 60vh;
+      border-radius: 12px; 
+      margin-top: 10px; 
+      box-shadow: 0 4px 16px rgba(0,0,0,0.15); 
+      display: none;
+    }
+    .footer {
+      margin-top: 40px;
+      font-size: 12px;
+      color: #8e8e93;
+    }
   </style>
 </head>
 <body>
 
+  <div class="header">
+    <!-- 版本信息标签 -->
+    <span class="version-badge">当前版本：v1.1.0（大按钮 + 离线保存版）</span>
+  </div>
+
   <!-- 调用后置相机 -->
   <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
-  <button onclick="document.getElementById('cameraInput').click()">📷 拍照</button>
+  <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 点击拍照</button>
   
   <!-- 一键唤起系统分享保存按钮 -->
-  <button id="shareBtn" style="display:none; background: #34C759;">💾 保存到相册</button>
+  <button id="shareBtn" class="btn btn-save">💾 保存到手机相册</button>
 
-  <div class="tip" id="tipText" style="display:none;">点击上方绿色按钮，或直接长按下方照片存储</div>
-  <img id="preview" style="display:none;" />
+  <div class="tip" id="tipText">点击上方绿色大按钮，或直接长按下方照片存储</div>
+  <img id="preview" alt="拍摄预览" />
+
+  <div class="footer">
+    Build Version: v1.1.0 | 每次修改代码后请核对此版本号确认缓存已更新
+  </div>
 
   <script>
+    const APP_VERSION = "v1.1.0";
+    console.log("当前加载网页版本:", APP_VERSION);
+
     const cameraInput = document.getElementById('cameraInput');
     const preview = document.getElementById('preview');
     const shareBtn = document.getElementById('shareBtn');
@@ -35,22 +103,19 @@
       if (!file) return;
       currentFile = file;
 
-      // 关键修复：使用 FileReader 转为 Base64，解决长按提示“无网络连接”的问题
       const reader = new FileReader();
       reader.onload = function(event) {
         preview.src = event.target.result;
-        preview.style.display = 'block';
+        preview.style.display = 'inline-block';
         tipText.style.display = 'block';
         
-        // 如果支持原生分享，显示一键保存按钮
         if (navigator.canShare && navigator.canShare({ files: [currentFile] })) {
-          shareBtn.style.display = 'inline-block';
+          shareBtn.style.display = 'block';
         }
       };
       reader.readAsDataURL(file);
     });
 
-    // 点击绿色按钮直接调起 iOS 底部菜单，点“存储图像”即可存入相册
     shareBtn.addEventListener('click', async function() {
       if (!currentFile) return;
       try {
