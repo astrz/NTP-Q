@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPhone 网页拍照与系统识字 v1.4.0</title>
+  <title>iPhone 网页拍照命名 v1.6.0</title>
   <style>
     * { box-sizing: border-box; }
     body { 
@@ -23,10 +23,58 @@
       padding: 4px 12px;
       border-radius: 20px;
     }
+    /* 顶部常驻宽文本框 */
+    .input-card {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto 14px auto;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+      text-align: left;
+    }
+    .input-label {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      color: #1c1c1e;
+      margin-bottom: 8px;
+    }
+    .wide-textarea {
+      width: 100%;
+      min-height: 84px;
+      border: 1px solid #d1d1d6;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 16px;
+      line-height: 1.5;
+      color: #1c1c1e;
+      background: #fafafa;
+      resize: vertical;
+      font-family: inherit;
+      outline: none;
+    }
+    .wide-textarea:focus {
+      border-color: #007AFF;
+      background: #ffffff;
+    }
+    .filename-preview {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #636366;
+      word-break: break-all;
+    }
+    .filename-preview span {
+      color: #007AFF;
+      font-weight: 600;
+    }
+
+    /* 大按钮 */
     .btn { 
       display: block;
       width: 100%; 
-      max-width: 420px;
+      max-width: 480px;
       margin: 12px auto;
       padding: 18px 24px; 
       font-size: 20px; 
@@ -41,66 +89,12 @@
     .btn:active { transform: scale(0.98); }
     .btn-camera { background: #007AFF; }
     .btn-save { background: #34C759; display: none; }
-    
-    /* 提示与粘贴记录框（位于图片前一行） */
-    .ocr-container {
-      width: 100%;
-      max-width: 420px;
-      margin: 16px auto 10px auto;
-      background: #ffffff;
-      border-radius: 12px;
-      padding: 14px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
-      text-align: left;
-      display: none;
-    }
-    .ocr-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-      font-size: 14px;
-      font-weight: 600;
-      color: #1c1c1e;
-    }
-    .btn-action {
-      background: #f2f2f7;
-      color: #007AFF;
-      border: none;
-      padding: 6px 12px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .ocr-text {
-      width: 100%;
-      min-height: 70px;
-      border: 1px solid #e5e5ea;
-      border-radius: 8px;
-      padding: 10px;
-      font-size: 15px;
-      line-height: 1.5;
-      color: #1c1c1e;
-      background: #fafafa;
-      resize: vertical;
-      font-family: inherit;
-    }
-    .guide-box {
-      background: #fff9e6;
-      border: 1px solid #ffe58f;
-      color: #874d00;
-      font-size: 13px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      margin-bottom: 8px;
-      line-height: 1.4;
-    }
+
     img { 
       max-width: 100%; 
-      max-height: 60vh;
+      max-height: 55vh;
       border-radius: 12px; 
-      margin-top: 6px; 
+      margin-top: 12px; 
       box-shadow: 0 4px 16px rgba(0,0,0,0.15); 
       display: none;
     }
@@ -114,51 +108,82 @@
 <body>
 
   <div class="header">
-    <span class="version-badge">当前版本：v1.4.0（iPhone 原生实况文本版）</span>
+    <span class="version-badge">当前版本：v1.6.0（系统序号 + 自定义后缀版）</span>
   </div>
 
+  <!-- 1. 页面顶部文本宽框 -->
+  <div class="input-card">
+    <label class="input-label" for="noteInput">📝 输入附加文字（将自动拼接到系统文件名后）：</label>
+    <textarea id="noteInput" class="wide-textarea" placeholder="在此输入文字（也可拍完照后长按图片拷贝文字粘贴到这里）..."></textarea>
+    <div class="filename-preview">
+      预计保存文件名：<span id="previewNameText">系统默认序号.jpg</span>
+    </div>
+  </div>
+
+  <!-- 2. 下方拍照按钮 -->
   <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
   <button class="btn btn-camera" onclick="document.getElementById('cameraInput').click()">📷 点击拍照</button>
-  
-  <button id="shareBtn" class="btn btn-save">💾 保存到手机相册</button>
 
-  <!-- 文字提取区域（位于图片前一行） -->
-  <div class="ocr-container" id="ocrContainer">
-    <div class="guide-box">
-      💡 <b>使用 iPhone 自带识字：</b>直接长按下方照片里的文字即可选中拷贝，然后点右侧按钮一键粘贴到此处：
-    </div>
-    <div class="ocr-header">
-      <span>📝 提取的文字：</span>
-      <button class="btn-action" onclick="pasteText()">📋 粘贴已复制文字</button>
-    </div>
-    <textarea id="ocrResult" class="ocr-text" placeholder="长按下方照片选中文字拷贝后，点右上角粘贴..."></textarea>
-  </div>
+  <!-- 3. 保存按钮 -->
+  <button id="shareBtn" class="btn btn-save">💾 保存到手机相册 / 文件</button>
 
+  <!-- 照片预览（支持 iOS 原生实况文本长按取字） -->
   <img id="preview" alt="拍摄预览" />
 
   <div class="footer">
-    Build Version: v1.4.0 | 零外部依赖 · 调用 iOS 原生 Live Text
+    Build Version: v1.6.0 | 命名规则：系统序号_输入文字
   </div>
 
   <script>
-    const APP_VERSION = "v1.4.0";
+    const APP_VERSION = "v1.6.0";
+    const noteInput = document.getElementById('noteInput');
+    const previewNameText = document.getElementById('previewNameText');
     const cameraInput = document.getElementById('cameraInput');
     const preview = document.getElementById('preview');
     const shareBtn = document.getElementById('shareBtn');
-    const ocrContainer = document.getElementById('ocrContainer');
-    const ocrResult = document.getElementById('ocrResult');
+
     let currentFile = null;
+    let defaultBaseName = 'IMG_0001'; // 拍照前占位，拍照后自动替换为系统真实序号
+    let defaultExt = '.jpg';
+
+    // 实时计算拼接后的文件名
+    function buildFinalFileName() {
+      // 清理换行符与文件系统非法字符，避免保存失败
+      const rawText = noteInput.value.trim().replace(/[\r\n]+/g, ' ').replace(/[\/\\:*?"<>|]/g, '_');
+      if (rawText) {
+        return `${defaultBaseName}_${rawText}${defaultExt}`;
+      }
+      return `${defaultBaseName}${defaultExt}`;
+    }
+
+    // 实时更新页面上的文件名预览
+    function updatePreviewLabel() {
+      previewNameText.textContent = buildFinalFileName();
+    }
+
+    noteInput.addEventListener('input', updatePreviewLabel);
 
     cameraInput.addEventListener('change', function(e) {
       const file = e.target.files[0];
       if (!file) return;
       currentFile = file;
 
+      // 提取 iPhone 系统默认生成的文件名（如 IMG_1234）和扩展名（如 .jpg）
+      const dotIndex = file.name.lastIndexOf('.');
+      if (dotIndex !== -1) {
+        defaultBaseName = file.name.substring(0, dotIndex);
+        defaultExt = file.name.substring(dotIndex).toLowerCase();
+      } else {
+        defaultBaseName = file.name;
+        defaultExt = '.jpg';
+      }
+
+      updatePreviewLabel();
+
       const reader = new FileReader();
       reader.onload = function(event) {
         preview.src = event.target.result;
         preview.style.display = 'inline-block';
-        ocrContainer.style.display = 'block';
         
         if (navigator.canShare && navigator.canShare({ files: [currentFile] })) {
           shareBtn.style.display = 'block';
@@ -167,27 +192,21 @@
       reader.readAsDataURL(file);
     });
 
-    async function pasteText() {
-      try {
-        const text = await navigator.clipboard.readText();
-        if (text) {
-          ocrResult.value = text;
-        } else {
-          alert('剪贴板为空，请先长按下方照片中的文字并点击“拷贝”');
-        }
-      } catch (err) {
-        // 如果 Safari 弹出粘贴权限气泡，直接聚焦输入框方便手动粘贴
-        ocrResult.focus();
-        alert('请点击输入框并选择“粘贴”');
-      }
-    }
-
     shareBtn.addEventListener('click', async function() {
       if (!currentFile) return;
+
+      const finalFileName = buildFinalFileName();
+
+      // 封装带有新文件名的 File 对象
+      const renamedFile = new File([currentFile], finalFileName, {
+        type: currentFile.type,
+        lastModified: Date.now()
+      });
+
       try {
         await navigator.share({
-          files: [currentFile],
-          title: '拍摄的照片'
+          files: [renamedFile],
+          title: finalFileName
         });
       } catch (err) {
         console.log('取消分享或出错:', err);
