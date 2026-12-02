@@ -1,0 +1,31 @@
+<!-- 调用相机拍照 -->
+<input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
+<button onclick="document.getElementById('cameraInput').click()">打开相机拍照</button>
+
+<!-- 用于预览和触发下载 -->
+<img id="preview" style="max-width: 100%; display: none;" />
+<a id="downloadLink" style="display: none;">保存照片到手机</a>
+
+<script>
+  const cameraInput = document.getElementById('cameraInput');
+  const preview = document.getElementById('preview');
+  const downloadLink = document.getElementById('downloadLink');
+
+  cameraInput.addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    // 1. 生成本地图片链接
+    const imageUrl = URL.createObjectURL(file);
+    
+    // 2. 显示预览
+    preview.src = imageUrl;
+    preview.style.display = 'block';
+
+    // 3. 设置下载链接（点击后可存入“文件”，长按图片可存入“照片”）
+    downloadLink.href = imageUrl;
+    downloadLink.download = `photo_${Date.now()}.jpg`;
+    downloadLink.style.display = 'inline-block';
+    downloadLink.textContent = '点击下载 / 长按上方图片保存到相册';
+  });
+</script>
