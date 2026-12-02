@@ -3,46 +3,41 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPhone 网页批量拍照命名 v2.0.0</title>
-  <link rel="stylesheet" href="./style.css?v=2.0.0">
+  <title>iPhone 网页批量拍照命名 v2.1.0</title>
+  <link rel="stylesheet" href="./style.css?v=2.1.0">
 </head>
 <body>
 
-  <div class="header">
-    <span class="version-badge">当前版本：v2.0.0（模块化拆分 + 拍照修复版）</span>
+  <!-- 顶部紧凑状态栏（版本号 + 下一张序号校准） -->
+  <div class="top-bar">
+    <span class="version-badge">v2.1.0</span>
+    <span class="seq-badge" id="seqBadge" title="点击修改下一张序号">下一张序号: _1000 ✎</span>
+    <button id="clearBtn" class="btn-clear-mini">清空列表</button>
   </div>
 
-  <!-- 1. 页面顶部文本宽框 -->
-  <div class="input-card">
-    <div class="input-header">
-      <label class="input-label" for="noteInput">📝 输入下一张照片的文字：</label>
-      <span class="seq-badge" id="seqBadge" title="点击修改下一张序号">下一张序号: _1000 ✎</span>
-    </div>
-    <textarea id="noteInput" class="wide-textarea" placeholder="在此输入文字（拍完后也可在下方每张图片顶部单独修改）..."></textarea>
-    <div class="filename-preview">
-      下一张预计文件名：<span id="previewNameText">_1000.jpg</span>
-    </div>
-  </div>
-
-  <!-- 2. 拍照按钮（移除 multiple 以确保 iOS Safari 稳定调起相机并回传照片） -->
-  <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
-  <button id="takePhotoBtn" class="btn btn-camera">📷 拍照并加入列表</button>
-
-  <!-- 3. 批量保存与清空按钮 -->
-  <button id="shareBtn" class="btn btn-save">💾 一键批量保存全部 (0 张)</button>
-  <button id="clearBtn" class="btn btn-clear">🗑️ 清空当前已拍列表</button>
-
+  <!-- 操作提示（有照片时显示） -->
   <div class="save-tip" id="saveTip">
-    📌 <b>批量保留文件名：</b>连续拍完多张后，点上方绿色按钮并选 <b>“存储到‘文件’”</b>，即可一次性保存全部照片并保留各自的文件名。
+    📌 <b>操作提示：</b>可在每张照片上方输入备注（支持长按照片取字粘贴），拍完后点底部绿色按钮选 <b>“存储到‘文件’”</b> 即可保留 <b>“_序号 备注.jpg”</b>。
   </div>
 
   <!-- 待保存照片列表 -->
   <div class="photo-list" id="photoList"></div>
 
   <div class="footer">
-    Build Version: v2.0.0 | 模块化结构 (index.html / style.css / app.js)
+    Build Version: v2.1.0 | 命名规则：_序号 + 空格 + 单张备注
   </div>
 
-  <script src="./app.js?v=2.0.0"></script>
+  <!-- 隐藏的相机触发器 -->
+  <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
+
+  <!-- 底部固定悬浮操作栏（页面滚动时位置静止不动） -->
+  <div class="floating-dock">
+    <div class="dock-inner">
+      <button id="takePhotoBtn" class="btn btn-camera">📷 拍照</button>
+      <button id="shareBtn" class="btn btn-save">💾 保存全部 (0)</button>
+    </div>
+  </div>
+
+  <script src="./app.js?v=2.1.0"></script>
 </body>
 </html>
