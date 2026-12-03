@@ -3,43 +3,66 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>iPhone 本地文件夹图片浏览器</title>
+  <title>本地文件夹图片浏览器（多源高可用 HEIC 转码）</title>
+  
+  <!-- 优先使用字节跳动静态资源公共库（国内访问极快），失败自动降级到 unpkg -->
+  <script src="https://bytecdntp.com" 
+          onerror="loadFallbackScript()"></script>
+  <script>
+    function loadFallbackScript() {
+      console.warn('主 CDN 加载失败，正在切换备用 CDN (unpkg)...');
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com';
+      script.onerror = function() {
+        alert('HEIC 转码库加载失败，请检查网络连接，或将其下载到本地引用。');
+      };
+      document.head.appendChild(script);
+    }
+  </script>
+
   <style>
-    body { font-family: -apple-system, sans-serif; padding: 16px; background: #f5f5f7; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 16px; background: #f5f5f7; margin: 0; }
+    .header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .btn {
       display: inline-block; padding: 12px 20px; background: #007AFF;
       color: white; border-radius: 8px; font-weight: bold; cursor: pointer;
     }
     input[type="file"] { display: none; }
+    #status { color: #666; font-size: 14px; }
     .gallery {
-      display: grid; grid-template-columns: repeat(3, 1fr);
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
       gap: 10px; margin-top: 16px;
     }
-    /* 图片卡片容器 */
     .card {
       background: #fff; border-radius: 8px; overflow: hidden;
       box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-      display: flex; flex-direction: column;
+      display: flex; flex-direction: column; position: relative;
     }
-    .card img {
-      width: 100%; height: 110px; object-fit: cover; display: block;
+    .img-box {
+      width: 100%; height: 120px; background: #e9e9eb;
+      display: flex; align-items: center; justify-content: center;
+      color: #888; font-size: 12px; text-align: center; padding: 4px; box-sizing: border-box;
     }
-    /* 文件名样式 */
+    .img-box img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+    }
     .filename {
       font-size: 12px; color: #333; padding: 6px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      text-align: center;
+      text-align: center; background: #fff;
     }
   </style>
 </head>
 <body>
 
-  <label class="btn">
-    选择 iPhone 文件夹
-    <input type="file" id="folderInput" webkitdirectory directory multiple>
-  </label>
+  <div class="header">
+    <label class="btn">
+      选择本地文件夹
+      <input type="file" id="folderInput" webkitdirectory directory multiple>
+    </label>
+    <div id="status">请选择包含图片的文件夹</div>
+  </div>
 
-  <div id="status" style="margin-top: 12px; color: #666; font-size: 14px;"></div>
   <div class="gallery" id="gallery"></div>
 
   <script>
@@ -47,40 +70,106 @@
     const gallery = document.getElementById('gallery');
     const status = document.getElementById('status');
 
+    let transcodeQueue = [];
+    let isProcessing = false;
+
     folderInput.addEventListener('change', (event) => {
       gallery.innerHTML = '';
+      transcodeQueue = [];
       const files = Array.from(event.target.files);
-      
-      const imageFiles = files.filter(file => 
-        file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name)
+
+      const imageFiles = files.filter(file =>
+        file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(file.name)
       );
 
-      // 按文件名自然排序（例如 IMG_1, IMG_2, IMG_10）
       imageFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
       status.textContent = `共找到 ${imageFiles.length} 张图片`;
 
       imageFiles.forEach(file => {
-        // 创建卡片容器
         const card = document.createElement('div');
         card.className = 'card';
 
-        // 创建图片元素
-        const img = document.createElement('img');
-        img.src = URL.createObjectURL(file);
-        img.onload = () => URL.revokeObjectURL(img.src);
+        const imgBox = document.createElement('div');
+        imgBox.className = 'img-box';
 
-        // 创建文件名标签
+        const img = document.createElement('img');
+        const rawUrl = URL.createObjectURL(file);
+        img.src = rawUrl;
+
+        img.onload = () => {
+          URL.revokeObjectURL(rawUrl);
+        };
+
+        img.onerror = () => {
+          URL.revokeObjectURL(rawUrl);
+          if (/\.(heic|heif)$/i.test(file.name) || file.type.includes('heic')) {
+            imgBox.innerHTML = '排队转码中...';
+            transcodeQueue.push({ file, imgBox });
+            processQueue();
+          } else {
+            imgBox.innerHTML = '无法预览';
+          }
+        };
+
         const nameLabel = document.createElement('div');
         nameLabel.className = 'filename';
-        nameLabel.textContent = file.name; // 获取完整文件名（含后缀）
+        nameLabel.textContent = file.name;
         nameLabel.title = file.name;
 
-        card.appendChild(img);
+        imgBox.appendChild(img);
+        card.appendChild(imgBox);
         card.appendChild(nameLabel);
         gallery.appendChild(card);
       });
     });
+
+    async function processQueue() {
+      if (isProcessing || transcodeQueue.length === 0) return;
+      isProcessing = true;
+
+      while (transcodeQueue.length > 0) {
+        // 检查转码库是否已成功加载
+        if (typeof window.heic2any !== 'function') {
+          status.textContent = '等待转码组件加载...';
+          await new Promise(r => setTimeout(r, 500));
+          if (typeof window.heic2any !== 'function') {
+            status.textContent = '转码组件未加载成功，无法解析 HEIC';
+            break;
+          }
+        }
+
+        const { file, imgBox } = transcodeQueue.shift();
+        imgBox.innerHTML = '转码中...';
+        status.textContent = `正在转码 HEIC（剩余 ${transcodeQueue.length + 1} 张）...`;
+
+        try {
+          const convertedBlob = await window.heic2any({
+            blob: file,
+            toType: 'image/jpeg',
+            quality: 0.75
+          });
+
+          const finalBlob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
+          const newUrl = URL.createObjectURL(finalBlob);
+
+          const newImg = document.createElement('img');
+          newImg.src = newUrl;
+          newImg.onload = () => URL.revokeObjectURL(newUrl);
+
+          imgBox.innerHTML = '';
+          imgBox.appendChild(newImg);
+        } catch (err) {
+          console.error('HEIC 转码失败:', file.name, err);
+          imgBox.innerHTML = '转码失败';
+        }
+      }
+
+      isProcessing = false;
+      if (transcodeQueue.length === 0 && typeof window.heic2any === 'function') {
+        status.textContent = '全部图片加载完成';
+      }
+    }
   </script>
 </body>
 </html>
