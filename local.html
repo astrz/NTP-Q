@@ -5,6 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>本地文件夹图片浏览器</title>
 
+  <!-- 使用已验证的精确 CDN 地址 -->
+  <script src="https://cdn.jsdelivr.net/npm/libheif-js@1.23.5/libheif-wasm/libheif-bundle.min.js"
+          onload="onDecoderLoaded()"
+          onerror="onDecoderError()"></script>
+
+  <script>
+    function onDecoderLoaded() {
+      // 根据 libheif-bundle 源码，全局 libheif 直接返回导出对象（兼容工厂函数写法）
+      if (typeof window.libheif === 'function') {
+        window.libheifInstance = window.libheif();
+      } else if (typeof window.libheif === 'object' && window.libheif !== null) {
+        window.libheifInstance = window.libheif;
+      }
+      updateLibStatus();
+    }
+
+    function onDecoderError() {
+      const el = document.getElementById('libStatus');
+      if (el) {
+        el.textContent = '❌ 解码脚本加载失败，请检查网络或确认路径是否被截断';
+        el.style.color = '#ff3b30';
+      }
+    }
+
+    function updateLibStatus() {
+      const el = document.getElementById('libStatus');
+      if (!el) return;
+      if (window.libheifInstance && typeof window.libheifInstance.HeifDecoder === 'function') {
+        el.textContent = '✅ HEIC 解码组件已就绪';
+        el.style.color = '#34c759';
+      } else {
+        el.textContent = '⚠️ 脚本已加载但未检测到 HeifDecoder';
+        el.style.color = '#ff9500';
+      }
+    }
+  </script>
+
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, sans-serif;
@@ -19,7 +56,7 @@
     }
     input[type="file"] { display: none; }
     #status { color: #333; font-size: 14px; font-weight: 500; }
-    #libStatus { font-size: 12px; color: #8e8e93; margin-top: 2px; word-break: break-all; }
+    #libStatus { font-size: 12px; color: #8e8e93; margin-top: 4px; }
     
     .version-badge {
       margin-left: auto;
@@ -67,7 +104,7 @@
       </label>
       <div>
         <div id="status">请选择包含图片的文件夹</div>
-        <div id="libStatus">准备加载解码组件...</div>
+        <div id="libStatus">正在加载 HEIC 解码组件...</div>
       </div>
       <span class="version-badge" id="versionBadge"></span>
     </div>
@@ -81,9 +118,9 @@
     // ================= 版本配置中心 =================
     const APP_INFO = {
       name: '本地文件夹图片浏览器',
-      version: 'v1.7.0',
+      version: 'v1.9.0',
       updatedAt: '2026-12-03',
-      notes: '修正 libheif-wasm/libheif-bundle.js 精确子目录路径，内置多节点顺序容灾'
+      notes: '更新为已验证的 libheif-bundle.min.js 精确 CDN 路径并适配导出结构'
     };
 
     document.title = `${APP_INFO.name} (${APP_INFO.version})`;
@@ -92,49 +129,9 @@
       `${APP_INFO.name} ${APP_INFO.version} · 更新于 ${APP_INFO.updatedAt} · ${APP_INFO.notes}`;
     // ===============================================
 
-    const libStatus = document.getElementById('libStatus');
-
-    // 真实存在的国际 CDN 完整路径列表（按速度排序，失败自动跳下一个）
-    const DECODER_URLS = [
-      'https://jsdelivr.net',
-      'https://unpkg.com',
-      'https://jsdelivr.net'
-    ];
-
-    function loadDecoderScript(index = 0) {
-      if (index >= DECODER_URLS.length) {
-        libStatus.textContent = '❌ 所有国际节点均无法连接，请检查网络或下载脚本到本地';
-        libStatus.style.color = '#ff3b30';
-        return;
-      }
-
-      const url = DECODER_URLS[index];
-      libStatus.textContent = `正在加载解码器 (${index + 1}/${DECODER_URLS.length}): ${url}`;
-
-      const script = document.createElement('script');
-      script.src = url;
-      script.onload = () => {
-        if (typeof window.libheif === 'function') {
-          window.libheifInstance = window.libheif();
-        } else if (typeof window.libheif === 'object') {
-          window.libheifInstance = window.libheif;
-        }
-
-        if (window.libheifInstance && window.libheifInstance.HeifDecoder) {
-          libStatus.textContent = `✅ HEIC 解码组件已就绪`;
-          libStatus.style.color = '#34c759';
-        } else {
-          loadDecoderScript(index + 1);
-        }
-      };
-      script.onerror = () => {
-        loadDecoderScript(index + 1);
-      };
-      document.head.appendChild(script);
-    }
-
-    // 启动加载
-    loadDecoderScript(0);
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.libheif) onDecoderLoaded();
+    });
 
     const folderInput = document.getElementById('folderInput');
     const gallery = document.getElementById('gallery');
@@ -201,7 +198,7 @@
       while (transcodeQueue.length > 0) {
         if (!window.libheifInstance || !window.libheifInstance.HeifDecoder) {
           status.textContent = '等待 HEIC 解码组件就绪...';
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 400));
           continue;
         }
 
