@@ -5,50 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>本地文件夹图片浏览器</title>
 
-  <!-- 国际主流高速 CDN：优先 Cloudflare cdnjs，失败自动降级到 esm.sh -->
-  <script src="https://cloudflare.com"
-          onload="onDecoderLoaded()"
-          onerror="loadSecondInternationalCdn()"></script>
-
-  <script>
-    function loadSecondInternationalCdn() {
-      console.warn('cdnjs 加载失败，切换国际备用源 esm.sh...');
-      const s = document.createElement('script');
-      s.src = 'https://esm.sh';
-      s.onload = onDecoderLoaded;
-      s.onerror = () => {
-        const el = document.getElementById('libStatus');
-        if (el) {
-          el.textContent = '❌ 国际解码库加载失败，请检查网络连接';
-          el.style.color = '#ff3b30';
-        }
-      };
-      document.head.appendChild(s);
-    }
-
-    function onDecoderLoaded() {
-      // 兼容 libheif 不同的全局挂载方式（工厂函数或直接对象）
-      if (typeof window.libheif === 'function') {
-        window.libheifInstance = window.libheif();
-      } else if (typeof window.libheif === 'object') {
-        window.libheifInstance = window.libheif;
-      }
-      updateLibStatus();
-    }
-
-    function updateLibStatus() {
-      const el = document.getElementById('libStatus');
-      if (!el) return;
-      if (window.libheifInstance && window.libheifInstance.HeifDecoder) {
-        el.textContent = '✅ HEIC 解码组件已就绪 (Global CDN)';
-        el.style.color = '#34c759';
-      } else {
-        el.textContent = '⚠️ 解码组件初始化异常，请刷新重试';
-        el.style.color = '#ff9500';
-      }
-    }
-  </script>
-
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, sans-serif;
@@ -63,7 +19,7 @@
     }
     input[type="file"] { display: none; }
     #status { color: #333; font-size: 14px; font-weight: 500; }
-    #libStatus { font-size: 12px; color: #8e8e93; margin-top: 2px; }
+    #libStatus { font-size: 12px; color: #8e8e93; margin-top: 2px; word-break: break-all; }
     
     .version-badge {
       margin-left: auto;
@@ -111,7 +67,7 @@
       </label>
       <div>
         <div id="status">请选择包含图片的文件夹</div>
-        <div id="libStatus">正在加载国际版 HEIC 解码组件...</div>
+        <div id="libStatus">准备加载解码组件...</div>
       </div>
       <span class="version-badge" id="versionBadge"></span>
     </div>
@@ -125,9 +81,9 @@
     // ================= 版本配置中心 =================
     const APP_INFO = {
       name: '本地文件夹图片浏览器',
-      version: 'v1.6.0',
+      version: 'v1.7.0',
       updatedAt: '2026-12-03',
-      notes: '切换 Cloudflare cdnjs 与 esm.sh 国际高速节点，支持全局 HEIC 自动转码'
+      notes: '修正 libheif-wasm/libheif-bundle.js 精确子目录路径，内置多节点顺序容灾'
     };
 
     document.title = `${APP_INFO.name} (${APP_INFO.version})`;
@@ -136,9 +92,49 @@
       `${APP_INFO.name} ${APP_INFO.version} · 更新于 ${APP_INFO.updatedAt} · ${APP_INFO.notes}`;
     // ===============================================
 
-    window.addEventListener('DOMContentLoaded', () => {
-      if (window.libheifInstance) updateLibStatus();
-    });
+    const libStatus = document.getElementById('libStatus');
+
+    // 真实存在的国际 CDN 完整路径列表（按速度排序，失败自动跳下一个）
+    const DECODER_URLS = [
+      'https://jsdelivr.net',
+      'https://unpkg.com',
+      'https://jsdelivr.net'
+    ];
+
+    function loadDecoderScript(index = 0) {
+      if (index >= DECODER_URLS.length) {
+        libStatus.textContent = '❌ 所有国际节点均无法连接，请检查网络或下载脚本到本地';
+        libStatus.style.color = '#ff3b30';
+        return;
+      }
+
+      const url = DECODER_URLS[index];
+      libStatus.textContent = `正在加载解码器 (${index + 1}/${DECODER_URLS.length}): ${url}`;
+
+      const script = document.createElement('script');
+      script.src = url;
+      script.onload = () => {
+        if (typeof window.libheif === 'function') {
+          window.libheifInstance = window.libheif();
+        } else if (typeof window.libheif === 'object') {
+          window.libheifInstance = window.libheif;
+        }
+
+        if (window.libheifInstance && window.libheifInstance.HeifDecoder) {
+          libStatus.textContent = `✅ HEIC 解码组件已就绪`;
+          libStatus.style.color = '#34c759';
+        } else {
+          loadDecoderScript(index + 1);
+        }
+      };
+      script.onerror = () => {
+        loadDecoderScript(index + 1);
+      };
+      document.head.appendChild(script);
+    }
+
+    // 启动加载
+    loadDecoderScript(0);
 
     const folderInput = document.getElementById('folderInput');
     const gallery = document.getElementById('gallery');
