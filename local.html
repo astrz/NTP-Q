@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>iPhone 本地文件夹图片浏览器</title>
   <style>
-    body { font-family: -apple-system, sans-serif; padding: 16px; }
+    body { font-family: -apple-system, sans-serif; padding: 16px; background: #f5f5f7; }
     .btn {
       display: inline-block; padding: 12px 20px; background: #007AFF;
       color: white; border-radius: 8px; font-weight: bold; cursor: pointer;
@@ -13,10 +13,22 @@
     input[type="file"] { display: none; }
     .gallery {
       display: grid; grid-template-columns: repeat(3, 1fr);
-      gap: 8px; margin-top: 16px;
+      gap: 10px; margin-top: 16px;
     }
-    .gallery img {
-      width: 100%; height: 110px; object-fit: cover; border-radius: 6px;
+    /* 图片卡片容器 */
+    .card {
+      background: #fff; border-radius: 8px; overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      display: flex; flex-direction: column;
+    }
+    .card img {
+      width: 100%; height: 110px; object-fit: cover; display: block;
+    }
+    /* 文件名样式 */
+    .filename {
+      font-size: 12px; color: #333; padding: 6px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      text-align: center;
     }
   </style>
 </head>
@@ -24,7 +36,6 @@
 
   <label class="btn">
     选择 iPhone 文件夹
-    <!-- webkitdirectory 允许选择文件夹 -->
     <input type="file" id="folderInput" webkitdirectory directory multiple>
   </label>
 
@@ -37,22 +48,37 @@
     const status = document.getElementById('status');
 
     folderInput.addEventListener('change', (event) => {
-      gallery.innerHTML = ''; // 清空旧图片
+      gallery.innerHTML = '';
       const files = Array.from(event.target.files);
       
-      // 过滤出图片文件（兼容常见格式及 iPhone 默认的 HEIC）
       const imageFiles = files.filter(file => 
         file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name)
       );
 
+      // 按文件名自然排序（例如 IMG_1, IMG_2, IMG_10）
+      imageFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
       status.textContent = `共找到 ${imageFiles.length} 张图片`;
 
       imageFiles.forEach(file => {
+        // 创建卡片容器
+        const card = document.createElement('div');
+        card.className = 'card';
+
+        // 创建图片元素
         const img = document.createElement('img');
-        // 使用 createObjectURL 生成本地临时预览地址，性能远好于 FileReader
         img.src = URL.createObjectURL(file);
-        img.onload = () => URL.revokeObjectURL(img.src); // 加载完释放内存
-        gallery.appendChild(img);
+        img.onload = () => URL.revokeObjectURL(img.src);
+
+        // 创建文件名标签
+        const nameLabel = document.createElement('div');
+        nameLabel.className = 'filename';
+        nameLabel.textContent = file.name; // 获取完整文件名（含后缀）
+        nameLabel.title = file.name;
+
+        card.appendChild(img);
+        card.appendChild(nameLabel);
+        gallery.appendChild(card);
       });
     });
   </script>
