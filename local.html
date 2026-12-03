@@ -5,28 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>本地文件夹图片浏览器</title>
 
-  <!-- 1. 优先尝试本地同级目录下的 libheif.js（如果你下载到了本地） -->
-  <!-- 2. 自动加载国内阿里云 npmmirror 镜像源（国内及东南亚访问极快） -->
-  <script src="https://npmmirror.com"
+  <!-- 国际主流高速 CDN：优先 Cloudflare cdnjs，失败自动降级到 esm.sh -->
+  <script src="https://cloudflare.com"
           onload="onDecoderLoaded()"
-          onerror="loadSecondMirror()"></script>
+          onerror="loadSecondInternationalCdn()"></script>
 
   <script>
-    function loadSecondMirror() {
-      console.warn('主镜像加载失败，尝试切换 jsdelivr Fastly 镜像...');
+    function loadSecondInternationalCdn() {
+      console.warn('cdnjs 加载失败，切换国际备用源 esm.sh...');
       const s = document.createElement('script');
-      s.src = 'https://jsdelivr.net';
+      s.src = 'https://esm.sh';
       s.onload = onDecoderLoaded;
       s.onerror = () => {
         const el = document.getElementById('libStatus');
-        el.innerHTML = '❌ 在线组件加载受阻（Safari 仍可直接看图；Chrome 请 <label style="color:#007AFF;text-decoration:underline;cursor:pointer;">点此加载本地JS<input type="file" accept=".js" onchange="loadLocalJs(event)"></label>）';
-        el.style.color = '#ff3b30';
+        if (el) {
+          el.textContent = '❌ 国际解码库加载失败，请检查网络连接';
+          el.style.color = '#ff3b30';
+        }
       };
       document.head.appendChild(s);
     }
 
     function onDecoderLoaded() {
-      // libheif-bundle.js 加载后会挂载全局 libheif 函数或对象
+      // 兼容 libheif 不同的全局挂载方式（工厂函数或直接对象）
       if (typeof window.libheif === 'function') {
         window.libheifInstance = window.libheif();
       } else if (typeof window.libheif === 'object') {
@@ -35,27 +36,14 @@
       updateLibStatus();
     }
 
-    function loadLocalJs(event) {
-      const file = event.target.files[0];
-      if (!file) return;
-      const url = URL.createObjectURL(file);
-      const s = document.createElement('script');
-      s.src = url;
-      s.onload = () => {
-        URL.revokeObjectURL(url);
-        onDecoderLoaded();
-      };
-      document.head.appendChild(s);
-    }
-
     function updateLibStatus() {
       const el = document.getElementById('libStatus');
       if (!el) return;
       if (window.libheifInstance && window.libheifInstance.HeifDecoder) {
-        el.textContent = '✅ HEIC 解码组件已就绪';
+        el.textContent = '✅ HEIC 解码组件已就绪 (Global CDN)';
         el.style.color = '#34c759';
       } else {
-        el.textContent = '⚠️ 脚本已下载但初始化异常，请刷新重试';
+        el.textContent = '⚠️ 解码组件初始化异常，请刷新重试';
         el.style.color = '#ff9500';
       }
     }
@@ -123,7 +111,7 @@
       </label>
       <div>
         <div id="status">请选择包含图片的文件夹</div>
-        <div id="libStatus">正在连接国内镜像加载 HEIC 解码组件...</div>
+        <div id="libStatus">正在加载国际版 HEIC 解码组件...</div>
       </div>
       <span class="version-badge" id="versionBadge"></span>
     </div>
@@ -137,9 +125,9 @@
     // ================= 版本配置中心 =================
     const APP_INFO = {
       name: '本地文件夹图片浏览器',
-      version: 'v1.5.0',
+      version: 'v1.6.0',
       updatedAt: '2026-12-03',
-      notes: '切换国内 npmmirror 高速镜像，修复 libheif 初始化挂载及离线保底加载'
+      notes: '切换 Cloudflare cdnjs 与 esm.sh 国际高速节点，支持全局 HEIC 自动转码'
     };
 
     document.title = `${APP_INFO.name} (${APP_INFO.version})`;
@@ -148,7 +136,6 @@
       `${APP_INFO.name} ${APP_INFO.version} · 更新于 ${APP_INFO.updatedAt} · ${APP_INFO.notes}`;
     // ===============================================
 
-    // 页面 DOM 渲染完毕后刷新一次组件状态（防止脚本比 body 先加载完导致状态未更新）
     window.addEventListener('DOMContentLoaded', () => {
       if (window.libheifInstance) updateLibStatus();
     });
@@ -218,7 +205,7 @@
       while (transcodeQueue.length > 0) {
         if (!window.libheifInstance || !window.libheifInstance.HeifDecoder) {
           status.textContent = '等待 HEIC 解码组件就绪...';
-          await new Promise(r => setTimeout(r, 600));
+          await new Promise(r => setTimeout(r, 500));
           continue;
         }
 
