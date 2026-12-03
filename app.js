@@ -1,7 +1,10 @@
 const STORAGE_SEQ_KEY = "iphone_photo_persistent_seq";
 const STORAGE_FMT_KEY = "iphone_photo_custom_format";
+const STORAGE_SAVE_FMT_KEY = "iphone_photo_save_format";
 const DEFAULT_START_SEQ = 1000;
 const DEFAULT_FORMAT = "_{seq} {note}";
+const DEFAULT_SAVE_FORMAT = "jpg"; // jpg | original
+const JPG_QUALITY = 0.92;
 
 const seqBadge = document.getElementById('seqBadge');
 const toggleFormatBtn = document.getElementById('toggleFormatBtn');
@@ -9,6 +12,8 @@ const formatPanel = document.getElementById('formatPanel');
 const formatInput = document.getElementById('formatInput');
 const resetFormatBtn = document.getElementById('resetFormatBtn');
 const formatPreviewText = document.getElementById('formatPreviewText');
+const saveFormatGroup = document.getElementById('saveFormatGroup');
+const saveFormatHint = document.getElementById('saveFormatHint');
 
 const cameraInput = document.getElementById('cameraInput');
 const takePhotoBtn = document.getElementById('takePhotoBtn');
@@ -31,6 +36,33 @@ function getStoredSeq() {
 function getStoredFormat() {
   const saved = localStorage.getItem(STORAGE_FMT_KEY);
   return (saved !== null && saved.trim() !== '') ? saved : DEFAULT_FORMAT;
+}
+
+// 读取持久化保存格式（默认统一转 JPG）
+function getStoredSaveFormat() {
+  const saved = localStorage.getItem(STORAGE_SAVE_FMT_KEY);
+  return saved === 'original' ? 'original' : DEFAULT_SAVE_FORMAT;
+}
+
+// 获取某张照片保存时使用的扩展名
+function getOutputExt(item) {
+  return getStoredSaveFormat() === 'jpg' ? '.jpg' : item.ext;
+}
+
+// 预览用的示例扩展名
+function getPreviewExt() {
+  return getStoredSaveFormat() === 'jpg' ? '.jpg' : '.heic';
+}
+
+// 刷新保存格式选项的选中态与说明
+function updateSaveFormatUI() {
+  const current = getStoredSaveFormat();
+  saveFormatGroup.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.format === current);
+  });
+  saveFormatHint.textContent = current === 'jpg'
+    ? '保存时统一转为 JPG（通用性更好；转换失败会自动保留原图）。'
+    : '保存时保留拍摄原文件与原始格式（如 HEIC）。';
 }
 
 // 获取当前日期 YYYYMMDD
@@ -70,15 +102,25 @@ function formatFileName(seq, note, ext) {
 function updateUI() {
   const nextSeq = getStoredSeq();
   seqBadge.textContent = `序号: ${nextSeq} ✎`;
-  formatPreviewText.textContent = formatFileName(nextSeq, '备注示例', '.jpg');
+  formatPreviewText.textContent = formatFileName(nextSeq, '备注示例', getPreviewExt());
 
   if (photoQueue.length > 0) {
     shareBtn.style.display = 'block';
-    shareBtn.textContent = `💾 保存全部 (${photoQueue.length})`;
     clearBtn.style.display = 'inline-block';
     saveTip.style.display = 'block';
+
+    // JPG 模式且仍有照片在转换时，禁止保存，避免分享时丢失用户手势
+    const pending = photoQueue.filter(p => p.jpgState === 'pending').length;
+    if (getStoredSaveFormat() === 'jpg' && pending > 0) {
+      shareBtn.disabled = true;
+      shareBtn.textContent = `⏳ 转换中 (${photoQueue.length - pending}/${photoQueue.length})`;
+    } else {
+      shareBtn.disabled = false;
+      shareBtn.textContent = `💾 保存全部 (${photoQueue.length})`;
+    }
   } else {
     shareBtn.style.display = 'none';
+    shareBtn.disabled = false;
     clearBtn.style.display = 'none';
     saveTip.style.display = 'none';
   }
@@ -93,7 +135,7 @@ function renderPhotoList() {
     const card = document.createElement('div');
     card.className = 'photo-item';
 
-    const fullName = formatFileName(item.seq, item.note, item.ext);
+    const fullName = formatFileName(item.seq, item.note, getOutputExt(item));
 
     const topBar = document.createElement('div');
     topBar.className = 'photo-item-top';
@@ -120,7 +162,7 @@ function renderPhotoList() {
     itemInput.placeholder = '输入备注文字（或长按下方照片取字粘贴到这里）...';
     itemInput.oninput = (e) => {
       item.note = e.target.value;
-      nameDiv.textContent = formatFileName(item.seq, item.note, item.ext);
+      nameDiv.textContent = formatFileName(item.seq, item.note, getOutputExt(item));
     };
 
     const imgEl = document.createElement('img');
@@ -170,6 +212,15 @@ resetFormatBtn.addEventListener('click', () => {
   renderPhotoList();
 });
 
+// 切换保存格式并持久化，同步刷新文件名预览
+saveFormatGroup.querySelectorAll('.seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    localStorage.setItem(STORAGE_SAVE_FMT_KEY, btn.dataset.format);
+    updateSaveFormatUI();
+    renderPhotoList();
+  });
+});
+
 // 手动修改下一张序号
 seqBadge.addEventListener('click', () => {
   const currentNext = getStoredSeq();
@@ -204,15 +255,30 @@ cameraInput.addEventListener('change', (e) => {
 
   const reader = new FileReader();
   reader.onload = (event) => {
-    photoQueue.push({
+    const item = {
       id,
       file,
       seq,
       note: '',
       ext,
-      dataUrl: event.target.result
-    });
+      dataUrl: event.target.result,
+      jpgBlob: null,
+      jpgState: 'pending' // pending | done | failed
+    };
+    photoQueue.push(item);
     renderPhotoList();
+
+    // 拍照后即在后台预转换，保存时无需异步等待，保留 iOS 分享所需的用户手势
+    convertToJpgBlob(file)
+      .then(blob => {
+        item.jpgBlob = blob;
+        item.jpgState = 'done';
+      })
+      .catch(err => {
+        console.warn(`第 ${seq} 张预转换 JPG 失败，将保留原图：`, err);
+        item.jpgState = 'failed';
+      })
+      .then(() => updateUI());
   };
   reader.readAsDataURL(file);
 });
@@ -225,31 +291,104 @@ clearBtn.addEventListener('click', () => {
   }
 });
 
-// 一键批量保存全部
-shareBtn.addEventListener('click', async () => {
-  if (photoQueue.length === 0) return;
+// 通过 canvas 将图片转为 JPG Blob
+function convertToJpgBlob(file) {
+  return new Promise((resolve, reject) => {
+    // 本身就是 JPG 时直接用原文件，避免二次编码造成画质损失
+    if (file.type === 'image/jpeg') {
+      resolve(file);
+      return;
+    }
 
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    const cleanup = () => URL.revokeObjectURL(objectUrl);
+
+    img.onload = () => {
+      try {
+        let width = img.naturalWidth;
+        let height = img.naturalHeight;
+        if (!width || !height) {
+          cleanup();
+          reject(new Error('图片尺寸无效'));
+          return;
+        }
+
+        // iOS canvas 有面积上限，超高像素照片等比缩到安全范围后再导出
+        const MAX_AREA = 16 * 1024 * 1024;
+        if (width * height > MAX_AREA) {
+          const scale = Math.sqrt(MAX_AREA / (width * height));
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        // JPEG 不支持透明通道，先铺白底避免透明区域变黑
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        canvas.toBlob(blob => {
+          cleanup();
+          if (!blob) {
+            reject(new Error('JPG 编码失败'));
+            return;
+          }
+          resolve(blob);
+        }, 'image/jpeg', JPG_QUALITY);
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    };
+
+    img.onerror = () => {
+      cleanup();
+      reject(new Error('图片解码失败'));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+// 一键批量保存全部（同步组装文件，确保在用户手势内发起 iOS 分享）
+shareBtn.addEventListener('click', () => {
+  if (photoQueue.length === 0 || shareBtn.disabled) return;
+
+  const wantJpg = getStoredSaveFormat() === 'jpg';
   const renamedFiles = photoQueue.map(item => {
-    const finalName = formatFileName(item.seq, item.note, item.ext);
-    return new File([item.file], finalName, {
-      type: item.file.type,
-      lastModified: Date.now()
-    });
+    // 优先使用拍照后预转换好的 JPG；未就绪或失败则回退原图
+    if (wantJpg && item.jpgState === 'done' && item.jpgBlob) {
+      return new File(
+        [item.jpgBlob],
+        formatFileName(item.seq, item.note, '.jpg'),
+        { type: 'image/jpeg', lastModified: Date.now() }
+      );
+    }
+    return new File(
+      [item.file],
+      formatFileName(item.seq, item.note, item.ext),
+      { type: item.file.type, lastModified: Date.now() }
+    );
   });
 
   if (navigator.canShare && navigator.canShare({ files: renamedFiles })) {
-    try {
-      await navigator.share({
-        files: renamedFiles,
-        title: `批量保存 ${renamedFiles.length} 张照片`
-      });
-    } catch (err) {
-      console.log('取消分享或出错:', err);
-    }
+    navigator.share({
+      files: renamedFiles,
+      title: `批量保存 ${renamedFiles.length} 张照片`
+    }).catch(err => {
+      if (err && err.name !== 'AbortError') console.log('分享出错:', err);
+    });
   } else {
     alert('当前浏览器不支持一次性批量分享这么多文件，请尝试减少单次数量。');
   }
 });
 
 // 初始化
+updateSaveFormatUI();
 updateUI();
