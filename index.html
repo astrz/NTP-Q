@@ -3,34 +3,52 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPhone 网页批量拍照命名 v2.1.0</title>
-  <link rel="stylesheet" href="./style.css?v=2.1.0">
+  <title>iPhone 网页批量拍照命名 v2.2.0</title>
+  <link rel="stylesheet" href="./style.css?v=2.2.0">
 </head>
 <body>
 
-  <!-- 顶部紧凑状态栏（版本号 + 下一张序号校准） -->
+  <!-- 顶部紧凑状态栏 -->
   <div class="top-bar">
-    <span class="version-badge">v2.1.0</span>
-    <span class="seq-badge" id="seqBadge" title="点击修改下一张序号">下一张序号: _1000 ✎</span>
-    <button id="clearBtn" class="btn-clear-mini">清空列表</button>
+    <span class="version-badge">v2.2.0</span>
+    <span class="seq-badge" id="seqBadge" title="点击修改下一张序号">序号: 1000 ✎</span>
+    <button id="toggleFormatBtn" class="btn-format-mini">格式 ⚙</button>
+    <button id="clearBtn" class="btn-clear-mini">清空</button>
+  </div>
+
+  <!-- 自定义命名格式设置面板（点击“格式 ⚙”展开/收起，自动存入 localStorage） -->
+  <div class="format-panel" id="formatPanel">
+    <div class="format-title">📐 自定义命名模板（支持变量自动替换）：</div>
+    <div class="format-vars">
+      <button type="button" class="var-chip" data-var="{seq}">+ {seq} 序号</button>
+      <button type="button" class="var-chip" data-var="{note}">+ {note} 备注</button>
+      <button type="button" class="var-chip" data-var="{date}">+ {date} 日期</button>
+    </div>
+    <div class="format-input-row">
+      <input type="text" id="formatInput" class="format-input" placeholder="例如：_{seq} {note}">
+      <button type="button" id="resetFormatBtn" class="btn-reset-fmt">恢复默认</button>
+    </div>
+    <div class="format-preview">
+      效果预览：<span id="formatPreviewText">_1000 备注示例.jpg</span>
+    </div>
   </div>
 
   <!-- 操作提示（有照片时显示） -->
   <div class="save-tip" id="saveTip">
-    📌 <b>操作提示：</b>可在每张照片上方输入备注（支持长按照片取字粘贴），拍完后点底部绿色按钮选 <b>“存储到‘文件’”</b> 即可保留 <b>“_序号 备注.jpg”</b>。
+    📌 <b>操作提示：</b>可在每张照片上方输入备注（支持长按照片取字粘贴），拍完后点底部绿色按钮选 <b>“存储到‘文件’”</b> 即可保留自定义文件名。
   </div>
 
   <!-- 待保存照片列表 -->
   <div class="photo-list" id="photoList"></div>
 
   <div class="footer">
-    Build Version: v2.1.0 | 命名规则：_序号 + 空格 + 单张备注
+    Build Version: v2.2.0 | 支持本地持久化自定义命名规则
   </div>
 
   <!-- 隐藏的相机触发器 -->
   <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
 
-  <!-- 底部固定悬浮操作栏（页面滚动时位置静止不动） -->
+  <!-- 底部固定悬浮操作栏 -->
   <div class="floating-dock">
     <div class="dock-inner">
       <button id="takePhotoBtn" class="btn btn-camera">📷 拍照</button>
@@ -38,6 +56,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=2.1.0"></script>
+  <script src="./app.js?v=2.2.0"></script>
 </body>
 </html>
