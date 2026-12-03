@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>iPhone 本地文件夹图片浏览器</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; padding: 16px; }
+    .btn {
+      display: inline-block; padding: 12px 20px; background: #007AFF;
+      color: white; border-radius: 8px; font-weight: bold; cursor: pointer;
+    }
+    input[type="file"] { display: none; }
+    .gallery {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 8px; margin-top: 16px;
+    }
+    .gallery img {
+      width: 100%; height: 110px; object-fit: cover; border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+
+  <label class="btn">
+    选择 iPhone 文件夹
+    <!-- webkitdirectory 允许选择文件夹 -->
+    <input type="file" id="folderInput" webkitdirectory directory multiple>
+  </label>
+
+  <div id="status" style="margin-top: 12px; color: #666; font-size: 14px;"></div>
+  <div class="gallery" id="gallery"></div>
+
+  <script>
+    const folderInput = document.getElementById('folderInput');
+    const gallery = document.getElementById('gallery');
+    const status = document.getElementById('status');
+
+    folderInput.addEventListener('change', (event) => {
+      gallery.innerHTML = ''; // 清空旧图片
+      const files = Array.from(event.target.files);
+      
+      // 过滤出图片文件（兼容常见格式及 iPhone 默认的 HEIC）
+      const imageFiles = files.filter(file => 
+        file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name)
+      );
+
+      status.textContent = `共找到 ${imageFiles.length} 张图片`;
+
+      imageFiles.forEach(file => {
+        const img = document.createElement('img');
+        // 使用 createObjectURL 生成本地临时预览地址，性能远好于 FileReader
+        img.src = URL.createObjectURL(file);
+        img.onload = () => URL.revokeObjectURL(img.src); // 加载完释放内存
+        gallery.appendChild(img);
+      });
+    });
+  </script>
+</body>
+</html>
