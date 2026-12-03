@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>本地文件夹图片浏览器（多源高可用 HEIC 转码）</title>
+  <title>本地文件夹图片浏览器</title>
   
   <!-- 优先使用字节跳动静态资源公共库（国内访问极快），失败自动降级到 unpkg -->
   <script src="https://bytecdntp.com" 
@@ -21,7 +21,12 @@
   </script>
 
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 16px; background: #f5f5f7; margin: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      padding: 16px; background: #f5f5f7; margin: 0;
+      min-height: 100vh; display: flex; flex-direction: column; box-sizing: border-box;
+    }
+    .main-content { flex: 1; }
     .header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .btn {
       display: inline-block; padding: 12px 20px; background: #007AFF;
@@ -29,6 +34,18 @@
     }
     input[type="file"] { display: none; }
     #status { color: #666; font-size: 14px; }
+    
+    /* 顶部版本徽章 */
+    .version-badge {
+      margin-left: auto;
+      font-size: 12px;
+      color: #6e6e73;
+      background: #e5e5ea;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
     .gallery {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
       gap: 10px; margin-top: 16px;
@@ -51,21 +68,51 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       text-align: center; background: #fff;
     }
+
+    /* 底部版本页脚 */
+    .footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid #e5e5ea;
+      text-align: center;
+      font-size: 12px;
+      color: #8e8e93;
+    }
   </style>
 </head>
 <body>
 
-  <div class="header">
-    <label class="btn">
-      选择本地文件夹
-      <input type="file" id="folderInput" webkitdirectory directory multiple>
-    </label>
-    <div id="status">请选择包含图片的文件夹</div>
+  <div class="main-content">
+    <div class="header">
+      <label class="btn">
+        选择本地文件夹
+        <input type="file" id="folderInput" webkitdirectory directory multiple>
+      </label>
+      <div id="status">请选择包含图片的文件夹</div>
+      <span class="version-badge" id="versionBadge"></span>
+    </div>
+
+    <div class="gallery" id="gallery"></div>
   </div>
 
-  <div class="gallery" id="gallery"></div>
+  <footer class="footer" id="footerInfo"></footer>
 
   <script>
+    // ================= 版本配置中心 =================
+    const APP_INFO = {
+      name: '本地文件夹图片浏览器',
+      version: 'v1.3.0',
+      updatedAt: '2026-12-03',
+      notes: '支持 iOS/Mac/Win 本地文件夹读取、文件名显示及 HEIC 自动队列转码'
+    };
+
+    // 自动渲染版本信息到页面标题、顶部徽章及底部页脚
+    document.title = `${APP_INFO.name} (${APP_INFO.version})`;
+    document.getElementById('versionBadge').textContent = APP_INFO.version;
+    document.getElementById('footerInfo').textContent = 
+      `${APP_INFO.name} ${APP_INFO.version} · 更新于 ${APP_INFO.updatedAt} · ${APP_INFO.notes}`;
+    // ===============================================
+
     const folderInput = document.getElementById('folderInput');
     const gallery = document.getElementById('gallery');
     const status = document.getElementById('status');
@@ -129,7 +176,6 @@
       isProcessing = true;
 
       while (transcodeQueue.length > 0) {
-        // 检查转码库是否已成功加载
         if (typeof window.heic2any !== 'function') {
           status.textContent = '等待转码组件加载...';
           await new Promise(r => setTimeout(r, 500));
