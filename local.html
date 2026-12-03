@@ -4,19 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>本地文件夹图片浏览器</title>
-  
-  <!-- 优先使用字节跳动静态资源公共库（国内访问极快），失败自动降级到 unpkg -->
-  <script src="https://bytecdntp.com" 
-          onerror="loadFallbackScript()"></script>
+
+  <!-- 改用 libheif-js（纯主线程解码，彻底解决本地 file:// 打开时 Web Worker 卡死在排队中的问题） -->
+  <script src="https://cloudflare.com" 
+          onerror="loadBackupDecoder()"></script>
   <script>
-    function loadFallbackScript() {
-      console.warn('主 CDN 加载失败，正在切换备用 CDN (unpkg)...');
-      const script = document.createElement('script');
-      script.src = 'https://unpkg.com';
-      script.onerror = function() {
-        alert('HEIC 转码库加载失败，请检查网络连接，或将其下载到本地引用。');
+    function loadBackupDecoder() {
+      console.warn('cdnjs 加载失败，尝试切换 unpkg 备用源...');
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com';
+      s.onerror = () => {
+        document.getElementById('libStatus').textContent = '❌ 解码库加载失败（请检查网络）';
+        document.getElementById('libStatus').style.color = '#ff3b30';
       };
-      document.head.appendChild(script);
+      document.head.appendChild(s);
     }
   </script>
 
@@ -33,16 +34,13 @@
       color: white; border-radius: 8px; font-weight: bold; cursor: pointer;
     }
     input[type="file"] { display: none; }
-    #status { color: #666; font-size: 14px; }
+    #status { color: #333; font-size: 14px; font-weight: 500; }
+    #libStatus { font-size: 12px; color: #34c759; }
     
-    /* 顶部版本徽章 */
     .version-badge {
       margin-left: auto;
-      font-size: 12px;
-      color: #6e6e73;
-      background: #e5e5ea;
-      padding: 4px 10px;
-      border-radius: 12px;
+      font-size: 12px; color: #6e6e73; background: #e5e5ea;
+      padding: 4px 10px; border-radius: 12px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
@@ -53,7 +51,7 @@
     .card {
       background: #fff; border-radius: 8px; overflow: hidden;
       box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-      display: flex; flex-direction: column; position: relative;
+      display: flex; flex-direction: column;
     }
     .img-box {
       width: 100%; height: 120px; background: #e9e9eb;
@@ -69,14 +67,9 @@
       text-align: center; background: #fff;
     }
 
-    /* 底部版本页脚 */
     .footer {
-      margin-top: 32px;
-      padding-top: 16px;
-      border-top: 1px solid #e5e5ea;
-      text-align: center;
-      font-size: 12px;
-      color: #8e8e93;
+      margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e5ea;
+      text-align: center; font-size: 12px; color: #8e8e93;
     }
   </style>
 </head>
@@ -88,7 +81,10 @@
         选择本地文件夹
         <input type="file" id="folderInput" webkitdirectory directory multiple>
       </label>
-      <div id="status">请选择包含图片的文件夹</div>
+      <div>
+        <div id="status">请选择包含图片的文件夹</div>
+        <div id="libStatus">正在检测 HEIC 解码组件...</div>
+      </div>
       <span class="version-badge" id="versionBadge"></span>
     </div>
 
@@ -101,12 +97,11 @@
     // ================= 版本配置中心 =================
     const APP_INFO = {
       name: '本地文件夹图片浏览器',
-      version: 'v1.3.0',
+      version: 'v1.4.0',
       updatedAt: '2026-12-03',
-      notes: '支持 iOS/Mac/Win 本地文件夹读取、文件名显示及 HEIC 自动队列转码'
+      notes: '改用 libheif-js 直接渲染 Canvas，彻底解决本地打开转码一直排队卡死的问题'
     };
 
-    // 自动渲染版本信息到页面标题、顶部徽章及底部页脚
     document.title = `${APP_INFO.name} (${APP_INFO.version})`;
     document.getElementById('versionBadge').textContent = APP_INFO.version;
     document.getElementById('footerInfo').textContent = 
@@ -116,13 +111,24 @@
     const folderInput = document.getElementById('folderInput');
     const gallery = document.getElementById('gallery');
     const status = document.getElementById('status');
+    const libStatus = document.getElementById('libStatus');
 
     let transcodeQueue = [];
     let isProcessing = false;
 
+    // 实时检测解码库是否就绪
+    const checkLibTimer = setInterval(() => {
+      if (typeof libheif !== 'undefined') {
+        libStatus.textContent = '✅ HEIC 解码组件已就绪';
+        libStatus.style.color = '#34c759';
+        clearInterval(checkLibTimer);
+      }
+    }, 300);
+
     folderInput.addEventListener('change', (event) => {
       gallery.innerHTML = '';
       transcodeQueue = [];
+      isProcessing = false;
       const files = Array.from(event.target.files);
 
       const imageFiles = files.filter(file =>
@@ -130,7 +136,6 @@
       );
 
       imageFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-
       status.textContent = `共找到 ${imageFiles.length} 张图片`;
 
       imageFiles.forEach(file => {
@@ -151,7 +156,7 @@
         img.onerror = () => {
           URL.revokeObjectURL(rawUrl);
           if (/\.(heic|heif)$/i.test(file.name) || file.type.includes('heic')) {
-            imgBox.innerHTML = '排队转码中...';
+            imgBox.innerHTML = '等待解码...';
             transcodeQueue.push({ file, imgBox });
             processQueue();
           } else {
@@ -171,50 +176,69 @@
       });
     });
 
+    // 使用 libheif + Canvas 逐张解码（无 Web Worker 跨域限制）
     async function processQueue() {
       if (isProcessing || transcodeQueue.length === 0) return;
       isProcessing = true;
 
       while (transcodeQueue.length > 0) {
-        if (typeof window.heic2any !== 'function') {
-          status.textContent = '等待转码组件加载...';
+        if (typeof libheif === 'undefined') {
+          status.textContent = '等待解码库加载完成...';
           await new Promise(r => setTimeout(r, 500));
-          if (typeof window.heic2any !== 'function') {
-            status.textContent = '转码组件未加载成功，无法解析 HEIC';
-            break;
-          }
+          continue;
         }
 
         const { file, imgBox } = transcodeQueue.shift();
-        imgBox.innerHTML = '转码中...';
-        status.textContent = `正在转码 HEIC（剩余 ${transcodeQueue.length + 1} 张）...`;
+        imgBox.innerHTML = '解码中...';
+        status.textContent = `正在解码 HEIC（剩余 ${transcodeQueue.length + 1} 张）...`;
+
+        // 让出主线程 30ms，确保界面文字和进度能及时刷新
+        await new Promise(r => setTimeout(r, 30));
 
         try {
-          const convertedBlob = await window.heic2any({
-            blob: file,
-            toType: 'image/jpeg',
-            quality: 0.75
+          const buffer = await file.arrayBuffer();
+          const decoder = new libheif.HeifDecoder();
+          const data = decoder.decode(new Uint8Array(buffer));
+
+          if (!data || data.length === 0) {
+            throw new Error('未解析到图像帧');
+          }
+
+          const image = data[0];
+          const width = image.get_width();
+          const height = image.get_height();
+
+          // 将像素数据直接绘制到 Canvas
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          const imageData = ctx.createImageData(width, height);
+
+          await new Promise((resolve, reject) => {
+            image.display(imageData, (displayData) => {
+              if (!displayData) return reject(new Error('像素渲染失败'));
+              resolve();
+            });
           });
 
-          const finalBlob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
-          const newUrl = URL.createObjectURL(finalBlob);
+          ctx.putImageData(imageData, 0, 0);
 
+          // 导出为高压缩比 JPEG 缩略图显示，大幅降低内存占用
+          const jpegUrl = canvas.toDataURL('image/jpeg', 0.75);
           const newImg = document.createElement('img');
-          newImg.src = newUrl;
-          newImg.onload = () => URL.revokeObjectURL(newUrl);
+          newImg.src = jpegUrl;
 
           imgBox.innerHTML = '';
           imgBox.appendChild(newImg);
         } catch (err) {
-          console.error('HEIC 转码失败:', file.name, err);
-          imgBox.innerHTML = '转码失败';
+          console.error('HEIC 解码失败:', file.name, err);
+          imgBox.innerHTML = '解码失败';
         }
       }
 
       isProcessing = false;
-      if (transcodeQueue.length === 0 && typeof window.heic2any === 'function') {
-        status.textContent = '全部图片加载完成';
-      }
+      status.textContent = '全部图片加载完成';
     }
   </script>
 </body>
