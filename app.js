@@ -1,7 +1,15 @@
-const STORAGE_KEY = "iphone_photo_persistent_seq";
+const STORAGE_SEQ_KEY = "iphone_photo_persistent_seq";
+const STORAGE_FMT_KEY = "iphone_photo_custom_format";
 const DEFAULT_START_SEQ = 1000;
+const DEFAULT_FORMAT = "_{seq} {note}";
 
 const seqBadge = document.getElementById('seqBadge');
+const toggleFormatBtn = document.getElementById('toggleFormatBtn');
+const formatPanel = document.getElementById('formatPanel');
+const formatInput = document.getElementById('formatInput');
+const resetFormatBtn = document.getElementById('resetFormatBtn');
+const formatPreviewText = document.getElementById('formatPreviewText');
+
 const cameraInput = document.getElementById('cameraInput');
 const takePhotoBtn = document.getElementById('takePhotoBtn');
 const shareBtn = document.getElementById('shareBtn');
@@ -14,9 +22,21 @@ let photoQueue = [];
 
 // 读取持久化序号（默认 1000）
 function getStoredSeq() {
-  const saved = localStorage.getItem(STORAGE_KEY);
+  const saved = localStorage.getItem(STORAGE_SEQ_KEY);
   const parsed = parseInt(saved, 10);
   return (!isNaN(parsed) && parsed >= 0) ? parsed : DEFAULT_START_SEQ;
+}
+
+// 读取持久化命名模板（默认 "_{seq} {note}"）
+function getStoredFormat() {
+  const saved = localStorage.getItem(STORAGE_FMT_KEY);
+  return (saved !== null && saved.trim() !== '') ? saved : DEFAULT_FORMAT;
+}
+
+// 获取当前日期 YYYYMMDD
+function getTodayStr() {
+  const now = new Date();
+  return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
 }
 
 // 清理非法文件名字符
@@ -24,16 +44,33 @@ function cleanText(text) {
   return (text || '').trim().replace(/[\r\n]+/g, ' ').replace(/[\/\\:*?"<>|]/g, '_');
 }
 
-// 生成文件名：_序号 + 空格 + 文字 + 扩展名
+// 根据自定义模板生成文件名
 function formatFileName(seq, note, ext) {
-  const cleaned = cleanText(note);
-  return cleaned ? `_${seq} ${cleaned}${ext}` : `_${seq}${ext}`;
+  const template = getStoredFormat();
+  const cleanedNote = cleanText(note);
+  const dateStr = getTodayStr();
+
+  let baseName = template
+    .replace(/\{seq\}/gi, String(seq))
+    .replace(/\{note\}/gi, cleanedNote)
+    .replace(/\{date\}/gi, dateStr);
+
+  // 清理因 note 为空产生的多余尾部分隔符（如空格、下划线、横杠）或连续空格
+  baseName = baseName.replace(/\s+/g, ' ').replace(/[\s_-]+$/g, '');
+
+  // 兜底防止全空
+  if (!baseName) {
+    baseName = `_${seq}`;
+  }
+
+  return `${baseName}${ext}`;
 }
 
-// 刷新顶部序号与底部悬浮按钮状态
+// 刷新顶部状态与预览
 function updateUI() {
   const nextSeq = getStoredSeq();
-  seqBadge.textContent = `下一张序号: _${nextSeq} ✎`;
+  seqBadge.textContent = `序号: ${nextSeq} ✎`;
+  formatPreviewText.textContent = formatFileName(nextSeq, '备注示例', '.jpg');
 
   if (photoQueue.length > 0) {
     shareBtn.style.display = 'block';
@@ -58,7 +95,6 @@ function renderPhotoList() {
 
     const fullName = formatFileName(item.seq, item.note, item.ext);
 
-    // 顶部栏（文件名 + 删除按钮）
     const topBar = document.createElement('div');
     topBar.className = 'photo-item-top';
 
@@ -77,7 +113,6 @@ function renderPhotoList() {
     topBar.appendChild(nameDiv);
     topBar.appendChild(delBtn);
 
-    // 单张备注输入框
     const itemInput = document.createElement('input');
     itemInput.type = 'text';
     itemInput.className = 'item-note-input';
@@ -88,7 +123,6 @@ function renderPhotoList() {
       nameDiv.textContent = formatFileName(item.seq, item.note, item.ext);
     };
 
-    // 照片预览图
     const imgEl = document.createElement('img');
     imgEl.src = item.dataUrl;
     imgEl.alt = fullName;
@@ -102,6 +136,40 @@ function renderPhotoList() {
   updateUI();
 }
 
+// 展开/收起命名格式面板
+toggleFormatBtn.addEventListener('click', () => {
+  const isVisible = formatPanel.style.display === 'block';
+  formatPanel.style.display = isVisible ? 'none' : 'block';
+});
+
+// 监听自定义格式输入并实时保存到 localStorage
+formatInput.value = getStoredFormat();
+formatInput.addEventListener('input', () => {
+  const val = formatInput.value;
+  if (val.trim() !== '') {
+    localStorage.setItem(STORAGE_FMT_KEY, val);
+  }
+  renderPhotoList(); // 同步更新所有已拍照片的预览文件名
+});
+
+// 点击变量标签快速插入模板输入框
+document.querySelectorAll('.var-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const variable = btn.getAttribute('data-var');
+    formatInput.value += variable;
+    localStorage.setItem(STORAGE_FMT_KEY, formatInput.value);
+    formatInput.focus();
+    renderPhotoList();
+  });
+});
+
+// 恢复默认格式
+resetFormatBtn.addEventListener('click', () => {
+  formatInput.value = DEFAULT_FORMAT;
+  localStorage.setItem(STORAGE_FMT_KEY, DEFAULT_FORMAT);
+  renderPhotoList();
+});
+
 // 手动修改下一张序号
 seqBadge.addEventListener('click', () => {
   const currentNext = getStoredSeq();
@@ -109,7 +177,7 @@ seqBadge.addEventListener('click', () => {
   if (input === null) return;
   const num = parseInt(input.trim(), 10);
   if (!isNaN(num) && num >= 0) {
-    localStorage.setItem(STORAGE_KEY, String(num));
+    localStorage.setItem(STORAGE_SEQ_KEY, String(num));
     updateUI();
   } else {
     alert("请输入有效的非负整数！");
@@ -128,7 +196,7 @@ cameraInput.addEventListener('change', (e) => {
   if (!file) return;
 
   const seq = getStoredSeq();
-  localStorage.setItem(STORAGE_KEY, String(seq + 1));
+  localStorage.setItem(STORAGE_SEQ_KEY, String(seq + 1));
 
   const dotIndex = file.name.lastIndexOf('.');
   const ext = dotIndex !== -1 ? file.name.substring(dotIndex).toLowerCase() : '.jpg';
