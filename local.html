@@ -78,7 +78,15 @@
       width: 100%; height: 120px; background: #e9e9eb;
       display: flex; align-items: center; justify-content: center;
       color: #888; font-size: 12px; text-align: center; padding: 4px; box-sizing: border-box;
+      position: relative;
     }
+    .copy-btn {
+      position: absolute; top: 4px; right: 4px; z-index: 2;
+      background: rgba(0,0,0,0.55); color: #fff; border: none;
+      border-radius: 6px; font-size: 12px; line-height: 1;
+      padding: 4px 6px; cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(0,0,0,0.75); }
     .img-box img {
       width: 100%; height: 100%; object-fit: cover; display: block;
     }
@@ -131,9 +139,9 @@
     // ================= 版本配置中心 =================
     const APP_INFO = {
       name: '本地文件夹图片浏览器',
-      version: 'v2.0.0',
+      version: 'v2.1.0',
       updatedAt: '2026-12-05',
-      notes: '缩略图渲染 + 原生文件拖拽，大幅降低拖入微信时的卡顿'
+      notes: '缩略图渲染 + 原生文件拖拽；Safari 增加剪贴板粘贴通道'
     };
 
     document.title = `${APP_INFO.name} (${APP_INFO.version})`;
@@ -141,6 +149,15 @@
     document.getElementById('footerInfo').textContent = 
       `${APP_INFO.name} ${APP_INFO.version} · 更新于 ${APP_INFO.updatedAt} · ${APP_INFO.notes}`;
     // ===============================================
+
+    // Safari 跨应用拖拽不会把 File 写进系统剪贴板，微信只能看到无效的 blob URL
+    const ua = navigator.userAgent;
+    const isSafari = /Safari/.test(ua) && !/Chrome|Chromium|Android|Edg/i.test(ua);
+    const dragHint = document.getElementById('dragHint');
+    if (isSafari) {
+      dragHint.textContent = '💡 Safari 拖到微信可能无反应：点图片右上角 📋 复制，再到微信 ⌘V 粘贴';
+      dragHint.style.color = '#ff9500';
+    }
 
     window.addEventListener('DOMContentLoaded', () => {
       if (window.libheif) onDecoderLoaded();
@@ -194,7 +211,8 @@
     }
 
     // 生成小尺寸缩略图：页面只渲染小图，避免大图解码占用内存
-    function makeThumbnail(file) {
+    // 同时缓存一份小 dataURL，供 Safari 拖拽时写入 text/html 备用格式
+    function makeThumbnail(file, card) {
       return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
         const image = new Image();
@@ -209,6 +227,9 @@
             canvas.width = w;
             canvas.height = h;
             canvas.getContext('2d').drawImage(image, 0, 0, w, h);
+            try {
+              card._thumbDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            } catch (_) { /* 备用格式生成失败不影响主流程 */ }
             URL.revokeObjectURL(url);
             canvas.toBlob(blob => {
               if (blob) resolve(URL.createObjectURL(blob));
@@ -279,7 +300,7 @@
       const jpegFile = new File([jpegBlob], jpegName, { type: 'image/jpeg' });
       card._dragFile = jpegFile; // 拖给微信的是转换后的 JPG
 
-      const thumbUrl = await makeThumbnail(jpegFile);
+      const thumbUrl = await makeThumbnail(jpegFile, card);
       showThumb(card, thumbUrl);
     }
 
@@ -290,12 +311,71 @@
         return;
       }
       try {
-        const thumbUrl = await makeThumbnail(file);
+        const thumbUrl = await makeThumbnail(file, card);
         showThumb(card, thumbUrl);
       } catch (err) {
         // 回退：保持原 blob URL 有效，不再像之前那样加载完就 revoke
         console.warn('缩略图生成失败，改用原图预览:', file.name, err);
         showThumb(card, URL.createObjectURL(file));
+      }
+    }
+
+    // ---- Safari 兜底：写入系统剪贴板，再到微信 ⌘V 粘贴 ----
+    async function fileToPngBlob(file) {
+      if (file.type === 'image/png') return file;
+
+      const url = URL.createObjectURL(file);
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('图片解码失败'));
+        image.src = url;
+      });
+
+      let w = image.naturalWidth;
+      let h = image.naturalHeight;
+      if (w * h > MAX_AREA) {
+        const scale = Math.sqrt(MAX_AREA / (w * h));
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(image, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG 编码失败')), 'image/png');
+      });
+    }
+
+    async function copyCardImage(card) {
+      const file = card._dragFile;
+      if (!file) return;
+
+      try {
+        const pngBlob = await fileToPngBlob(file);
+        const supportsPng = window.ClipboardItem &&
+          (typeof ClipboardItem.supports !== 'function' || ClipboardItem.supports('image/png'));
+
+        if (navigator.clipboard && navigator.clipboard.write && supportsPng) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+        } else {
+          // 旧版 Safari 兜底：选中图片元素后执行复制（得到的是缩略图尺寸）
+          const selection = window.getSelection();
+          const range = document.createRange();
+          range.selectNode(card._img);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          document.execCommand('copy');
+          selection.removeAllRanges();
+        }
+        status.textContent = '已复制到剪贴板，切到微信按 ⌘V 粘贴';
+      } catch (err) {
+        console.error('复制到剪贴板失败:', err);
+        status.textContent = '复制失败，可尝试 Chrome 拖拽或另存为文件后再发送';
       }
     }
 
@@ -360,8 +440,20 @@
         nameLabel.textContent = file.name;
         nameLabel.title = file.name;
 
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'copy-btn';
+        copyBtn.type = 'button';
+        copyBtn.textContent = '📋';
+        copyBtn.title = '复制到剪贴板，再到微信 ⌘V 粘贴';
+        copyBtn.draggable = false;
+        copyBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          copyCardImage(card);
+        });
+
         imgBox.appendChild(placeholder);
         imgBox.appendChild(img);
+        imgBox.appendChild(copyBtn);
         card.appendChild(imgBox);
         card.appendChild(nameLabel);
         gallery.appendChild(card);
@@ -370,14 +462,27 @@
         card._placeholder = placeholder;
         cards.push(card);
 
-        // 关键：用 120px 缩略图做拖拽影像，并直接传原生 File，避免 base64 传输
+        // 用 120px 缩略图做拖拽影像，并传原生 File，避免 base64 传输
         card.addEventListener('dragstart', e => {
           const dragFile = card._dragFile || file;
           e.dataTransfer.effectAllowed = 'copy';
           if (card._img.complete && card._img.naturalWidth > 0) {
             e.dataTransfer.setDragImage(card._img, 60, 60);
           }
-          e.dataTransfer.items.add(dragFile, dragFile.type || 'image/jpeg');
+
+          // Safari 跨应用时不写原生文件，补上其他格式提高被微信识别的概率
+          if (isSafari) {
+            try {
+              if (card._thumbUrl) e.dataTransfer.setData('text/uri-list', card._thumbUrl);
+              if (card._thumbDataUrl) {
+                e.dataTransfer.setData('text/html', `<img src="${card._thumbDataUrl}">`);
+              }
+            } catch (_) { /* 某些版本会拒绝额外格式，忽略即可 */ }
+          }
+
+          try {
+            e.dataTransfer.items.add(dragFile, dragFile.type || 'image/jpeg');
+          } catch (_) { /* 不支持 items.add 时仍保留上面的字符串格式 */ }
         });
 
         pendingTasks.push({ file, card });
