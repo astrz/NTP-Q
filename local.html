@@ -87,6 +87,18 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       text-align: center; background: #fff;
     }
+    .img-placeholder {
+      color: #888; font-size: 12px; text-align: center; padding: 4px;
+    }
+    /* 拖拽优化：限制布局/绘制范围，避免拖起时整页重排 */
+    .card {
+      contain: layout paint;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    .card:active { cursor: grabbing; }
+    #dragHint { font-size: 12px; color: #007AFF; margin-top: 4px; }
 
     .footer {
       margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e5ea;
@@ -105,6 +117,7 @@
       <div>
         <div id="status">请选择包含图片的文件夹</div>
         <div id="libStatus">正在加载 HEIC 解码组件...</div>
+        <div id="dragHint">💡 直接把图片卡片拖到微信聊天窗口即可发送</div>
       </div>
       <span class="version-badge" id="versionBadge"></span>
     </div>
@@ -118,9 +131,9 @@
     // ================= 版本配置中心 =================
     const APP_INFO = {
       name: '本地文件夹图片浏览器',
-      version: 'v1.9.0',
-      updatedAt: '2026-12-03',
-      notes: '更新为已验证的 libheif-bundle.min.js 精确 CDN 路径并适配导出结构'
+      version: 'v2.0.0',
+      updatedAt: '2026-12-05',
+      notes: '缩略图渲染 + 原生文件拖拽，大幅降低拖入微信时的卡顿'
     };
 
     document.title = `${APP_INFO.name} (${APP_INFO.version})`;
@@ -137,120 +150,241 @@
     const gallery = document.getElementById('gallery');
     const status = document.getElementById('status');
 
-    let transcodeQueue = [];
-    let isProcessing = false;
+    // ============ 拖拽加速：缩略图渲染 + 原生 File 传输 ============
+    const THUMB_MAX = 240;              // 展示用缩略图最大边长
+    const CONCURRENCY = 3;              // 并发处理数，避免一次性占满内存
+    const MAX_AREA = 16 * 1024 * 1024;  // canvas 安全面积上限
+
+    let activeUrls = [];
+    let cards = [];
+    let pendingTasks = [];
+    let activeTasks = 0;
+
+    function trackUrl(url) {
+      activeUrls.push(url);
+      return url;
+    }
+
+    function releaseAllUrls() {
+      activeUrls.forEach(url => URL.revokeObjectURL(url));
+      activeUrls = [];
+    }
+
+    function isHeic(file) {
+      return /\.(heic|heif)$/i.test(file.name) || /heic|heif/i.test(file.type);
+    }
+
+    function updateProgress() {
+      const ready = cards.filter(c => c._ready).length;
+      const doing = cards.filter(c => c._doing).length;
+      if (pendingTasks.length > 0 || activeTasks > 0) {
+        status.textContent = `共 ${cards.length} 张 · 已就绪 ${ready} · 处理中 ${doing}`;
+      } else {
+        status.textContent = `共 ${cards.length} 张 · 全部就绪，可拖到微信发送`;
+      }
+    }
+
+    function showThumb(card, url) {
+      card._thumbUrl = trackUrl(url);
+      card._img.src = card._thumbUrl;
+      card._img.style.display = 'block';
+      card._placeholder.style.display = 'none';
+      card._ready = true;
+      updateProgress();
+    }
+
+    // 生成小尺寸缩略图：页面只渲染小图，避免大图解码占用内存
+    function makeThumbnail(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.decoding = 'async';
+
+        image.onload = () => {
+          try {
+            const scale = Math.min(1, THUMB_MAX / Math.max(image.naturalWidth, image.naturalHeight));
+            const w = Math.max(1, Math.round(image.naturalWidth * scale));
+            const h = Math.max(1, Math.round(image.naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(image, 0, 0, w, h);
+            URL.revokeObjectURL(url);
+            canvas.toBlob(blob => {
+              if (blob) resolve(URL.createObjectURL(blob));
+              else reject(new Error('缩略图编码失败'));
+            }, 'image/jpeg', 0.8);
+          } catch (err) {
+            URL.revokeObjectURL(url);
+            reject(err);
+          }
+        };
+
+        image.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('图片解码失败'));
+        };
+
+        image.src = url;
+      });
+    }
+
+    // HEIC 解码后导出 JPG 文件作为拖拽源，避免微信收到无法识别的 HEIC
+    async function decodeHeic(file, card) {
+      let waited = 0;
+      while ((!window.libheifInstance || !window.libheifInstance.HeifDecoder) && waited < 40) {
+        await new Promise(r => setTimeout(r, 300));
+        waited++;
+      }
+      if (!window.libheifInstance || !window.libheifInstance.HeifDecoder) {
+        throw new Error('HEIC 解码组件未就绪');
+      }
+
+      const buffer = await file.arrayBuffer();
+      const decoder = new window.libheifInstance.HeifDecoder();
+      const data = decoder.decode(new Uint8Array(buffer));
+      if (!data || data.length === 0) throw new Error('未解析到图像帧');
+
+      const image = data[0];
+      const width = image.get_width();
+      const height = image.get_height();
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      const imageData = ctx.createImageData(width, height);
+
+      await new Promise((resolve, reject) => {
+        image.display(imageData, displayData => {
+          if (!displayData) return reject(new Error('像素渲染失败'));
+          resolve();
+        });
+      });
+      ctx.putImageData(imageData, 0, 0);
+
+      let outCanvas = canvas;
+      if (width * height > MAX_AREA) {
+        const scale = Math.sqrt(MAX_AREA / (width * height));
+        outCanvas = document.createElement('canvas');
+        outCanvas.width = Math.round(width * scale);
+        outCanvas.height = Math.round(height * scale);
+        outCanvas.getContext('2d').drawImage(canvas, 0, 0, outCanvas.width, outCanvas.height);
+      }
+
+      const jpegBlob = await new Promise(resolve => outCanvas.toBlob(resolve, 'image/jpeg', 0.85));
+      if (!jpegBlob) throw new Error('JPG 编码失败');
+
+      const jpegName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+      const jpegFile = new File([jpegBlob], jpegName, { type: 'image/jpeg' });
+      card._dragFile = jpegFile; // 拖给微信的是转换后的 JPG
+
+      const thumbUrl = await makeThumbnail(jpegFile);
+      showThumb(card, thumbUrl);
+    }
+
+    async function prepareImage(file, card) {
+      card._dragFile = file; // 默认拖原图，保留画质
+      if (isHeic(file)) {
+        await decodeHeic(file, card);
+        return;
+      }
+      try {
+        const thumbUrl = await makeThumbnail(file);
+        showThumb(card, thumbUrl);
+      } catch (err) {
+        // 回退：保持原 blob URL 有效，不再像之前那样加载完就 revoke
+        console.warn('缩略图生成失败，改用原图预览:', file.name, err);
+        showThumb(card, URL.createObjectURL(file));
+      }
+    }
+
+    function runTasks() {
+      while (activeTasks < CONCURRENCY && pendingTasks.length > 0) {
+        const { file, card } = pendingTasks.shift();
+        activeTasks++;
+        card._doing = true;
+        updateProgress();
+
+        prepareImage(file, card)
+          .catch(err => {
+            console.error('图片处理失败:', file.name, err);
+            card._placeholder.textContent = isHeic(file) ? 'HEIC 解码失败' : '无法预览';
+            card._placeholder.style.display = 'block';
+          })
+          .finally(() => {
+            card._doing = false;
+            activeTasks--;
+            updateProgress();
+            runTasks();
+          });
+      }
+    }
 
     folderInput.addEventListener('change', (event) => {
+      releaseAllUrls();
       gallery.innerHTML = '';
-      transcodeQueue = [];
-      isProcessing = false;
-      const files = Array.from(event.target.files);
+      cards = [];
+      pendingTasks = [];
+      activeTasks = 0;
 
+      const files = Array.from(event.target.files);
       const imageFiles = files.filter(file =>
         file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(file.name)
       );
 
       imageFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-      status.textContent = `共找到 ${imageFiles.length} 张图片`;
+      status.textContent = `共找到 ${imageFiles.length} 张图片，正在生成缩略图...`;
 
       imageFiles.forEach(file => {
         const card = document.createElement('div');
         card.className = 'card';
+        card.draggable = true;
+        card.title = '拖到微信聊天窗口即可发送';
 
         const imgBox = document.createElement('div');
         imgBox.className = 'img-box';
 
+        const placeholder = document.createElement('div');
+        placeholder.className = 'img-placeholder';
+        placeholder.textContent = '生成缩略图...';
+
         const img = document.createElement('img');
-        const rawUrl = URL.createObjectURL(file);
-        img.src = rawUrl;
-
-        img.onload = () => {
-          URL.revokeObjectURL(rawUrl);
-        };
-
-        img.onerror = () => {
-          URL.revokeObjectURL(rawUrl);
-          if (/\.(heic|heif)$/i.test(file.name) || file.type.includes('heic')) {
-            imgBox.innerHTML = '等待解码...';
-            transcodeQueue.push({ file, imgBox });
-            processQueue();
-          } else {
-            imgBox.innerHTML = '无法预览';
-          }
-        };
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.alt = file.name;
+        img.style.display = 'none';
 
         const nameLabel = document.createElement('div');
         nameLabel.className = 'filename';
         nameLabel.textContent = file.name;
         nameLabel.title = file.name;
 
+        imgBox.appendChild(placeholder);
         imgBox.appendChild(img);
         card.appendChild(imgBox);
         card.appendChild(nameLabel);
         gallery.appendChild(card);
-      });
-    });
 
-    async function processQueue() {
-      if (isProcessing || transcodeQueue.length === 0) return;
-      isProcessing = true;
+        card._img = img;
+        card._placeholder = placeholder;
+        cards.push(card);
 
-      while (transcodeQueue.length > 0) {
-        if (!window.libheifInstance || !window.libheifInstance.HeifDecoder) {
-          status.textContent = '等待 HEIC 解码组件就绪...';
-          await new Promise(r => setTimeout(r, 400));
-          continue;
-        }
-
-        const { file, imgBox } = transcodeQueue.shift();
-        imgBox.innerHTML = '解码中...';
-        status.textContent = `正在解码 HEIC（剩余 ${transcodeQueue.length + 1} 张）...`;
-
-        await new Promise(r => setTimeout(r, 30));
-
-        try {
-          const buffer = await file.arrayBuffer();
-          const decoder = new window.libheifInstance.HeifDecoder();
-          const data = decoder.decode(new Uint8Array(buffer));
-
-          if (!data || data.length === 0) {
-            throw new Error('未解析到图像帧');
+        // 关键：用 120px 缩略图做拖拽影像，并直接传原生 File，避免 base64 传输
+        card.addEventListener('dragstart', e => {
+          const dragFile = card._dragFile || file;
+          e.dataTransfer.effectAllowed = 'copy';
+          if (card._img.complete && card._img.naturalWidth > 0) {
+            e.dataTransfer.setDragImage(card._img, 60, 60);
           }
+          e.dataTransfer.items.add(dragFile, dragFile.type || 'image/jpeg');
+        });
 
-          const image = data[0];
-          const width = image.get_width();
-          const height = image.get_height();
+        pendingTasks.push({ file, card });
+      });
 
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          const imageData = ctx.createImageData(width, height);
-
-          await new Promise((resolve, reject) => {
-            image.display(imageData, (displayData) => {
-              if (!displayData) return reject(new Error('像素渲染失败'));
-              resolve();
-            });
-          });
-
-          ctx.putImageData(imageData, 0, 0);
-
-          const jpegUrl = canvas.toDataURL('image/jpeg', 0.75);
-          const newImg = document.createElement('img');
-          newImg.src = jpegUrl;
-
-          imgBox.innerHTML = '';
-          imgBox.appendChild(newImg);
-        } catch (err) {
-          console.error('HEIC 解码失败:', file.name, err);
-          imgBox.innerHTML = '解码失败';
-        }
-      }
-
-      isProcessing = false;
-      status.textContent = '全部图片加载完成';
-    }
+      runTasks();
+    });
   </script>
 </body>
 </html>
